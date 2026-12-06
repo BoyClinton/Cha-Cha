@@ -49,6 +49,9 @@ struct Settings {
     std::string look = "original";  // "original" (MH3U) or "tri" (Wii-style grade)
     int fps_limit = 0;              // 0 = display refresh rate, -1 = unlimited, else frames per second
     bool vsync = false;             // FIFO presentation (no tearing, waits for the display)
+    // Android: which way up the landscape picture is. "auto" (either landscape, by the sensor), "landscape" or
+    // "flipped" (the other landscape, 180 degrees round). Nothing on PC.
+    std::string orientation = "auto";
     // CFG > Camera Settings (user 2026-11-10): the Modern Camera (src/game/modern_camera.cpp) and the quest camera's
     // distance from the hunter in percent of the game's own (issue #17)
     bool modern_camera = false;
