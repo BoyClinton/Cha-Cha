@@ -6,6 +6,9 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan.h>
+#ifdef __ANDROID__
+#include <jni.h>  // set_orientation
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -52,6 +55,16 @@ struct Presenter::Impl {
     std::atomic<bool> sharp{false};  // nearest-pixel scaling of the game image (setting "scaling")
     int mode = 0, fullscreen_mode = 1;  // display mode now, and the one F11 returns to (main thread)
     bool needs_recreate = false;
+    // Android: the app's native window (and with it the Vulkan surface) goes away when the app is put in the
+    // background, and a new one comes back on resume. While suspended nothing is presented; on resume the surface and
+    // swapchain are made again (main thread, pump_events). surface_lost: the driver said so (VK_ERROR_SURFACE_LOST_KHR).
+    // atomics: pump_events reads them without the lock, so it takes the lock only when there is work (taking it on
+    // every pump made the main thread contend with present() on the guest thread)
+    std::atomic<bool> suspended{false};
+    std::atomic<bool> surface_lost{false};
+    std::atomic<bool> want_resume{false};  // back in the foreground, surface not made yet
+    void suspend();
+    bool resume();
     // present_image: host staging buffer -> source image -> scaled blit into the swapchain image
     VkBuffer staging = VK_NULL_HANDLE;
     VkDeviceMemory staging_mem = VK_NULL_HANDLE, src_mem = VK_NULL_HANDLE;
@@ -123,6 +136,27 @@ void Presenter::toggle_fullscreen() {
     impl_->fullscreen_mode = back;
 }
 
+// SDL picks the activity's orientation when it creates the window, and for a resizable window that is "any way up",
+// portrait included (SDLActivity.setOrientationBis), whatever the manifest asks; on a handheld that left the game
+// stuck in portrait. So the hint keeps SDL to landscape, and the setting is applied on the activity directly.
+void Presenter::set_orientation(int orientation) {
+#ifdef __ANDROID__
+    // android.content.pm.ActivityInfo: SCREEN_ORIENTATION_SENSOR_LANDSCAPE, _LANDSCAPE, _REVERSE_LANDSCAPE
+    constexpr int kRequested[] = {6, 0, 8};
+    const int requested = kRequested[std::clamp(orientation, 0, 2)];
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());  // a local reference
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    if (jmethodID set = env->GetMethodID(cls, "setRequestedOrientation", "(I)V")) env->CallVoidMethod(activity, set, requested);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+#else
+    (void)orientation;
+#endif
+}
+
 void Presenter::set_sharp_scaling(bool on) { impl_->sharp = on; }
 
 void Presenter::set_window_size(int width, int height) {
@@ -130,6 +164,35 @@ void Presenter::set_window_size(int width, int height) {
     if (!w || (SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN)) return;
     SDL_SetWindowSize(w, width, height);
     SDL_SetWindowPosition(w, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+}
+
+// Both hold the lock (m) and run on the main thread.
+void Presenter::Impl::suspend() {
+    if (suspended) return;
+    suspended = true;
+    if (device) vkDeviceWaitIdle(device);
+    destroy_swapchain();
+    if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
+    surface = VK_NULL_HANDLE;
+    std::printf("presenter: suspended (app in the background)\n");
+}
+
+bool Presenter::Impl::resume() {
+    if (surface_lost && !suspended) {  // lost without a background event: start over as if suspended
+        suspend();
+    }
+    if (!suspended) return true;
+    if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface)) {
+        std::printf("presenter: resume: SDL_Vulkan_CreateSurface: %s (will retry)\n", SDL_GetError());
+        surface = VK_NULL_HANDLE;
+        return false;
+    }
+    suspended = false;
+    surface_lost = false;
+    want_resume = false;
+    needs_recreate = true;  // the swapchain, on the next present
+    std::printf("presenter: resumed\n");
+    return true;
 }
 
 void Presenter::Impl::destroy_swapchain() {
@@ -173,6 +236,19 @@ bool Presenter::Impl::create_swapchain(std::string& err) {
     format = chosen.format;
     if (caps.currentExtent.width != UINT32_MAX) {
         extent = caps.currentExtent;
+#ifdef __ANDROID__
+        // The size to draw at is the window's own (landscape here). Passing on currentTransform without rotating our
+        // drawing showed the game turned 90 degrees on the AYN Odin 3 (a portrait panel mounted sideways), and swapping
+        // currentExtent's sides by the transform squashed it: the driver already reports it the window's way round.
+        // So: the window's pixels, and IDENTITY below, leaving the rotation to the compositor.
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(window, &w, &h);
+        if (w > 0 && h > 0) extent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
+        extent.width = std::clamp(extent.width, caps.minImageExtent.width, caps.maxImageExtent.width);
+        extent.height = std::clamp(extent.height, caps.minImageExtent.height, caps.maxImageExtent.height);
+        std::printf("presenter: surface %ux%u, transform 0x%x\n", caps.currentExtent.width, caps.currentExtent.height,
+                    static_cast<unsigned>(caps.currentTransform));
+#endif
     } else {
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -198,7 +274,12 @@ bool Presenter::Impl::create_swapchain(std::string& err) {
     sci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                      (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);  // capture()
     sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+#ifdef __ANDROID__
+    sci.preTransform = caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                                                                                      : caps.currentTransform;
+#else
     sci.preTransform = caps.currentTransform;
+#endif
     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     // The game paces itself (GX2SwapScanBuffers sleeps to its flip time), so presenting must not block on the
     // display's vsync as well: two unsynchronised clocks stacked make every late frame wait for both. MAILBOX (no
@@ -256,6 +337,9 @@ bool Presenter::init(const std::string& title, int width, int height, bool headl
         // window/taskbar icon: the executable's icon resource 1 (runtime/boot/mh3u.rc)
         SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
         SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
+#ifdef __ANDROID__
+        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");  // never portrait (set_orientation)
+#endif
         if (!SDL_Init(SDL_INIT_VIDEO)) return fail(std::string("SDL_Init: ") + SDL_GetError());
         // high pixel density: on a scaled desktop (Wayland at 150 % / 200 %) the swapchain has the screen's real pixels;
         // without it the picture was drawn at the logical size and stretched by the compositor, blurry (issue #13)
@@ -475,6 +559,21 @@ bool Presenter::pump_events() {
             std::lock_guard g(impl_->m);
             impl_->needs_recreate = true;
         }
+        if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND || e.type == SDL_EVENT_DID_ENTER_BACKGROUND) {
+            std::lock_guard g(impl_->m);
+            impl_->want_resume = false;
+            impl_->suspend();
+        }
+        if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+            std::lock_guard g(impl_->m);
+            impl_->want_resume = true;
+            impl_->resume();
+        }
+    }
+    // a resume that failed (the window not back yet), or a surface the driver reported lost: try again
+    if (impl_->surface_lost.load() || (impl_->suspended.load() && impl_->want_resume.load())) {
+        std::lock_guard g(impl_->m);
+        impl_->resume();
     }
     return true;
 }
@@ -588,7 +687,7 @@ void barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayo
 void Presenter::present(const uint8_t* rgba, VkImage image, uint32_t width, uint32_t height, float r, float g, float b) {
     Impl& d = *impl_;
     std::lock_guard lock(d.m);
-    if (!d.device || !d.surface) return;
+    if (!d.device || !d.surface || d.suspended || d.surface_lost) return;
     const uint32_t s = d.slot;
     // the CPU-pixels path reuses one staging image: every present that may still read it must be done
     if (rgba) vkWaitForFences(d.device, Impl::kInFlight, d.fence, VK_TRUE, UINT64_MAX);
@@ -606,6 +705,11 @@ void Presenter::present(const uint8_t* rgba, VkImage image, uint32_t width, uint
     VkResult res = vkAcquireNextImageKHR(d.device, d.swapchain, UINT64_MAX, d.acquired[s], VK_NULL_HANDLE, &index);
     if (res == VK_ERROR_OUT_OF_DATE_KHR) {
         d.needs_recreate = true;
+        return;
+    }
+    if (res == VK_ERROR_SURFACE_LOST_KHR) {  // Android, after the app was in the background: pump_events remakes it
+        std::printf("presenter: surface lost (acquire)\n");
+        d.surface_lost = true;
         return;
     }
     VkCommandBuffer cmd = d.cmd[s];
@@ -730,7 +834,18 @@ void Presenter::present(const uint8_t* rgba, VkImage image, uint32_t width, uint
     pi.pSwapchains = &d.swapchain;
     pi.pImageIndices = &index;
     res = vkQueuePresentKHR(d.queue, &pi);
+    if (res == VK_ERROR_SURFACE_LOST_KHR) {
+        std::printf("presenter: surface lost (present)\n");
+        d.surface_lost = true;
+    }
+#ifdef __ANDROID__
+    // Android answers SUBOPTIMAL to every present whose transform differs from the display's, which with IDENTITY
+    // (see the swapchain) is every frame on a sideways panel: rebuilding for it would never end. Size changes still
+    // come as OUT_OF_DATE or SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
+    if (res == VK_ERROR_OUT_OF_DATE_KHR) d.needs_recreate = true;
+#else
     if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) d.needs_recreate = true;
+#endif
     d.slot = (s + 1) % Impl::kInFlight;
     ++d.frames;
     if (cap_buf) {  // a 32-bit BMP (the swapchain is BGRA: the bytes go straight in, rows bottom-up)
