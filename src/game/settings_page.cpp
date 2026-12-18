@@ -68,6 +68,7 @@ bool g_shown = false;  // the page has run (its step was called)
 std::vector<SettingRow> g_rows;
 int g_cursor = 0;
 uint32_t g_owner = 0;  // the uIDOption the copies below belong to
+const SettingsPage* g_copies_page = nullptr;  // and the page whose rows they show
 std::vector<uint32_t> g_label_copies, g_value_copies;
 std::map<std::string, uint32_t> g_strings;
 bool g_installed = false;
@@ -176,8 +177,11 @@ void set_var(ppc::Context& ctx, uint8_t* base, uint32_t var, uint32_t value) {
 
 // the copies of row 1's label and value for every row, made for this uIDOption and kept up to date
 void update_copies(ppc::Context& ctx, uint8_t* base, uint32_t opt) {
-    if (opt != g_owner || g_label_copies.size() != g_rows.size()) {
+    // made again for another page too: two pages with as many rows (Display and Graphics once Display had seven)
+    // kept the first one's labels and values on every row but the selected one (which row 0 draws with its own texts)
+    if (opt != g_owner || g_page != g_copies_page || g_label_copies.size() != g_rows.size()) {
         g_owner = opt;
+        g_copies_page = g_page;
         g_label_copies.assign(g_rows.size(), 0);
         g_value_copies.assign(g_rows.size(), 0);
     }

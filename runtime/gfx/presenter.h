@@ -48,6 +48,8 @@ public:
     void set_display_mode(int mode);
     // F11: windowed <-> the last fullscreen mode (borderless if there was none). Not saved. Main thread.
     void toggle_fullscreen();
+    // Android: 0 either landscape (by the sensor), 1 landscape, 2 reverse landscape (upside down). No-op elsewhere.
+    void set_orientation(int orientation);
     // The game image scaled to the window with nearest pixels (sharp) instead of bilinear filtering (smooth).
     void set_sharp_scaling(bool on);
     // Windowed mode: the window's size (client area), centred on its display. Main thread.

@@ -28,12 +28,14 @@ const std::vector<std::string> kFpsNames = {"Monitor", "30", "60", "120", "144",
 const std::vector<std::string> kDofModes = {"original", "off", "enhanced"};
 const std::vector<std::string> kDofNames = {"Original", "Off", "Enhanced"};
 const std::vector<std::string> kOffOn = {"Off", "On"};
+const std::vector<std::string> kOrientations = {"auto", "landscape", "flipped"};
+const std::vector<std::string> kOrientationNames = {"Auto", "Landscape", "Flipped"};
 const std::vector<std::string> kLevels = {"off", "lite", "full"};  // global illumination, reflections
 const std::vector<std::string> kLevelNames = {"Off", "Lite", "Full"};
 const std::vector<int> kDistances = {100, 110, 120, 130, 140, 150, 160, 180, 200};  // percent (issue #17)
 
 enum Row {  // seven rows a page at most (settings_page.cpp)
-    kDisplayMode, kWindowSize, kResolution, kScaling, kFrameRate, kVSync,  // page 1: the screen
+    kDisplayMode, kWindowSize, kResolution, kScaling, kFrameRate, kVSync, kOrientation,  // page 1: the screen
     kLook, kBloom, kDepthOfField, kAmbientOcclusion, kGlobalIllumination, kReflections, kVignette,  // page 2: the picture
     kModernCamera, kCameraDistance,  // page 3: the camera (user 2026-11-10)
     kRowCount,
@@ -84,6 +86,7 @@ std::string scale_name(float s) {
 
 void apply_live_settings(gfx::Presenter& presenter, const Settings& s) {
     presenter.set_display_mode(s.display_mode == "fullscreen" ? 2 : s.display_mode == "borderless" ? 1 : 0);
+    presenter.set_orientation(index_of(kOrientations, s.orientation));
     presenter.set_sharp_scaling(s.sharp_scaling);
     if (int w = 0, h = 0; s.display_mode == "windowed" && sscanf_s(s.window_size.c_str(), "%dx%d", &w, &h) == 2)
         presenter.set_window_size(w, h);
@@ -144,6 +147,8 @@ std::vector<game::SettingRow> GraphicsMenu::rows() {
                      kFpsNames, index_of(kFps, s.fps_limit)};
     r[kVSync] = {"VSync", "Waits for the display: no tearing, a\nlittle more delay. Takes effect the next\ntime you start.", kOffOn,
                  s.vsync ? 1 : 0};
+    r[kOrientation] = {"Screen Orientation", "Android: which way up the picture is.\nAuto turns with the device; Flipped is\nLandscape turned upside down.",
+                       kOrientationNames, index_of(kOrientations, s.orientation)};
     r[kLook] = {"Look", "Original is the game as released. Tri\ngives the world the softer look of\nMonster Hunter Tri.",
                 {"Original", "Tri"}, s.look == "tri" ? 1 : 0};
     r[kBloom] = {"Bloom", "The game's glow around bright light.", kOffOn, s.bloom ? 1 : 0};
@@ -188,6 +193,7 @@ void GraphicsMenu::change(int row, int value) {
         case kScaling: s.sharp_scaling = value != 0; break;
         case kFrameRate: s.fps_limit = at(kFps); break;
         case kVSync: s.vsync = value != 0; break;
+        case kOrientation: s.orientation = at(kOrientations); break;
         case kLook: s.look = value ? "tri" : "original"; break;
         case kBloom: s.bloom = value != 0; break;
         case kDepthOfField: s.depth_of_field = at(kDofModes); break;

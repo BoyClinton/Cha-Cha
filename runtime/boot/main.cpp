@@ -419,6 +419,7 @@ int main(int argc, char** argv) {
         input::init(paths.data, true);
         input::set_window(presenter.window_handle());
         presenter.set_display_mode(settings.display_mode == "fullscreen" ? 2 : settings.display_mode == "borderless" ? 1 : 0);
+        presenter.set_orientation(settings.orientation == "flipped" ? 2 : settings.orientation == "landscape" ? 1 : 0);
         presenter.set_sharp_scaling(settings.sharp_scaling);
         presenter.set_event_hook(&on_event);
         loading = std::make_unique<boot::LoadingScreen>(presenter);
