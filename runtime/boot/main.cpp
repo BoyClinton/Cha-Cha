@@ -22,6 +22,8 @@
 #include "windpress.h"
 #include "grab_escape.h"
 #include "hammer_spin.h"
+#include "movie_skip.h"
+#include "widescreen.h"
 #include "lance_charge.h"
 #include "frame_limit.h"
 #include "monster_hp.h"
@@ -58,6 +60,7 @@
 #endif
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -190,20 +193,31 @@ void setup_output(const boot::AppPaths& paths, bool new_console) {
     (void)paths;
     (void)new_console;
 #else
+    // A CRT call with a bad argument (such as a write to a stream that has no file) returns an error instead of ending
+    // the program: losing a log line must never close the game.
+    _set_invalid_parameter_handler([](const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {});
     const auto usable = [](DWORD which) {
         const HANDLE h = GetStdHandle(which);
         return h && h != INVALID_HANDLE_VALUE && GetFileType(h) != FILE_TYPE_UNKNOWN;
     };
+    // inherited pipe or file: the CRT already writes there. A launcher may hand over one of the two only.
+    const bool out_ok = usable(STD_OUTPUT_HANDLE), err_ok = usable(STD_ERROR_HANDLE);
     FILE* f = nullptr;
-    if (usable(STD_OUTPUT_HANDLE)) {
-        // inherited pipe or file: the CRT already writes there
-    } else if (new_console ? AllocConsole() : AttachConsole(ATTACH_PARENT_PROCESS)) {
+    if (out_ok && err_ok) {
+    } else if (!out_ok && !err_ok && (new_console ? AllocConsole() : AttachConsole(ATTACH_PARENT_PROCESS))) {
         freopen_s(&f, "CONOUT$", "w", stdout);
         freopen_s(&f, "CONOUT$", "w", stderr);
     } else {
+        // log.txt, opened with sharing by _wfreopen. _wfreopen_s denies others write access, so stderr's open of the
+        // file stdout already held failed and left stderr closed; the first fprintf(stderr) then ended the program
+        // (every start without a console or inherited output, as launchers do). NUL if the file can't open.
         const std::wstring log = (paths.data / "log.txt").wstring();
-        _wfreopen_s(&f, log.c_str(), L"w", stdout);
-        _wfreopen_s(&f, log.c_str(), L"a", stderr);
+#pragma warning(push)
+#pragma warning(disable : 4996)  // _wfopen / _wfreopen: the _s forms can't share the file
+        if (FILE* t = _wfopen(log.c_str(), L"w")) std::fclose(t);
+        if (!out_ok && !_wfreopen(log.c_str(), L"a", stdout)) _wfreopen(L"NUL", L"w", stdout);
+        if (!err_ok && !_wfreopen(log.c_str(), L"a", stderr)) _wfreopen(L"NUL", L"w", stderr);
+#pragma warning(pop)
     }
 #endif
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -544,6 +558,8 @@ int main(int argc, char** argv) {
     game::set_modern_camera(settings.modern_camera);                                   // CFG > Camera Settings
     game::set_camera_distance(static_cast<float>(settings.camera_distance) / 100.0f);  // (issue #17)
     game::set_modern_camera_mouse({&input::take_look, &input::set_direct_look});  // the Modern Camera mod's mouse
+    game::register_widescreen();    // 21:9 / 32:9: the camera's aspect and name tags (the renderer widens the picture)
+    game::set_aspect_mode(game::aspect_mode_from(settings.aspect_ratio.c_str()));
     game::register_windpress();     // the windpress push by the frame time, not per frame
     game::register_grab_escape();   // each wiggle out of a grab counts as on the console
     game::register_hammer_spin();   // the hammer spin's golf-swing gate counts loops, not the frame time
@@ -557,6 +573,7 @@ int main(int argc, char** argv) {
     }
     game::register_play_log(play_watch);
     game::register_text_trace();  // MH3U_TRACE_TEXT: who asks for which text
+    game::register_movie_skip([] { return input::take_pressed(input::kPlus); });  // + skips a cutscene movie
     game::register_monster_hp();  // Quest Scaling (a mod): monster HP for the hunters on a Port Tanzia quest
     game::register_dlc_menu([] { dlc_content.save_mods(); }, [] { g_texture_dump.cancel(); });  // main menu > DLC: Official / Quests / Mods
     g_graphics = std::make_unique<boot::GraphicsMenu>(paths, headless ? nullptr : &presenter, settings, [](const boot::Settings&) {});
@@ -581,7 +598,7 @@ int main(int argc, char** argv) {
                                       return true;
                                   },
                                   &input::set_text, &input::finish_text, &input::set_soft_keyboard, &input::last_buttons});
-    game::register_menu_mouse({&input::set_menu_open, &input::pointer_position, &input::take_clicks, &input::tap});  // menus: mouse = pointer
+    game::register_menu_mouse({&input::set_menu_open, &input::pointer_position, &input::take_clicks, &input::tap, &input::both_controllers});  // menus: mouse = pointer
     game::set_frame_capture(&gfx::dump_next_frame);
     os::register_coreinit_misc(r);
     os::register_h264(r);
@@ -673,8 +690,21 @@ int main(int argc, char** argv) {
     auto fps_since = start;
     uint32_t fps_frames = 0;
     const bool profiling = profiler::running();  // also log the FPS every 5 s
+    float widescreen = 1.0f;
     while (!guest_done) {
         bool closed = !headless && !presenter.pump_events();
+        {  // Aspect ratio: fixed, or the window's shape (auto); applied from the next frame
+            int ww = 0, wh = 0;
+            if (presenter.window_handle()) SDL_GetWindowSizeInPixels(static_cast<SDL_Window*>(presenter.window_handle()), &ww, &wh);
+            const float k = game::aspect_factor(game::aspect_mode(), ww, wh);
+            if (std::fabs(k - widescreen) > 0.002f) {
+                widescreen = k;
+                std::printf("widescreen: %s, window %dx%d -> %.3f x 16:9\n", game::aspect_mode_name(game::aspect_mode()), ww, wh, k);
+                game::set_widescreen(k);
+                gfx::set_widescreen(k);
+                input::set_picture_width(k);
+            }
+        }
         if (loading) {  // until the pipelines are built: the loading screen (then the game's own frames)
             if (!pipelines_ready) {
                 const size_t total = pipelines_total;

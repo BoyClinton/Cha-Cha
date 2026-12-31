@@ -102,6 +102,8 @@ struct Pad {
     bool touch = false;
     float tx = 0, ty = 0;
 };
+uint32_t g_prev_buttons = 0, g_edges = 0;  // note_buttons: the last buttons the game got, presses not yet taken
+std::chrono::steady_clock::time_point g_edges_at{};  // the last new press: older ones are not handed out
 
 std::mutex g_m;
 Config g_cfg;
@@ -148,6 +150,13 @@ int g_clicks = 0;                    // left clicks queued for take_clicks
 std::map<uint32_t, int> g_taps;      // tap: buttons -> reads left
 SDL_Cursor* g_cursor = nullptr;  // the pointer's cursor (make_cursor), for this window height
 int g_cursor_h = 0;
+// The GamePad touch screen from the mouse (set_touch_view): while the GamePad image is shown, the left button held on
+// it (with the mouse not captured for mouse look) touches the screen there, and dragging moves the touch.
+int g_touch_view = 0;        // 0 not shown, 1 inset in the TV image's bottom-right corner, 2 instead of the TV image
+bool g_mouse_touch = false;  // the left button went down on the GamePad image and is still held
+float g_touch_u = 0, g_touch_v = 0;  // where, 0..1 across and down the GamePad screen
+bool g_both = false;         // set_both_controllers
+float g_wide = 1.0f;         // set_picture_width: how much wider than 16:9 the TV image is
 
 std::string utf8(const std::u16string& s) {
     std::string out;
@@ -431,6 +440,30 @@ SDL_Cursor* make_cursor(int window_h) {
     return c;
 }
 
+// Called with g_m held. Window point -> place on the GamePad screen (0..1, not clamped); false when the GamePad image is
+// not shown or the point is outside it. Placed as the renderer and presenter do: GamePad only = the 854x480 image
+// fitted into the window, centred; inset = 30 % of the TV image's width, its aspect kept, 1/64 of the TV width from
+// the TV image's right and bottom edges (VkRenderer::end_frame), the TV image being 16:9 (wider with
+// widescreen, g_wide) fitted and centred.
+bool touch_at(float x, float y, float& u, float& v) {
+    if (!g_touch_view || g_win_w <= 0 || g_win_h <= 0) return false;
+    float ix, iy, iw, ih;
+    if (g_touch_view == 2) {
+        const float scale = std::min(g_win_w / 854.0f, g_win_h / 480.0f);
+        iw = 854.0f * scale, ih = 480.0f * scale;
+        ix = (g_win_w - iw) * 0.5f, iy = (g_win_h - ih) * 0.5f;
+    } else {
+        const float aspect_w = 16.0f * g_wide, scale = std::min(g_win_w / aspect_w, g_win_h / 9.0f);
+        const float tw = aspect_w * scale, th = 9.0f * scale, tx = (g_win_w - tw) * 0.5f, ty = (g_win_h - th) * 0.5f;
+        const float margin = tw / 64.0f;
+        iw = tw * 0.3f, ih = iw * 480.0f / 854.0f;
+        ix = tx + tw - margin - iw, iy = ty + th - margin - ih;
+    }
+    u = (x - ix) / iw;
+    v = (y - iy) / ih;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+}
+
 void capture(bool on) {
     g_captured = on && g_window;
     if (g_captured) g_freed = false;
@@ -566,6 +599,21 @@ void handle_event(const void* ev) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
             const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            // the GamePad touch screen: a left press on the shown GamePad image (mouse not captured), held to drag
+            if (e.button.button == SDL_BUTTON_LEFT && !g_captured) {
+                float u = 0, v = 0;
+                g_ptr_x = e.button.x, g_ptr_y = e.button.y;
+                if (down && touch_at(e.button.x, e.button.y, u, v)) {
+                    g_mouse_touch = true;
+                    g_touch_u = u, g_touch_v = v;
+                    break;
+                }
+                if (!down && g_mouse_touch) {
+                    g_mouse_touch = false;
+                    break;
+                }
+                if (g_touch_view == 2) break;  // only the GamePad is shown: clicks never capture the mouse
+            }
             if (g_pointer) {
                 const int src = e.button.button == SDL_BUTTON_LEFT ? kMouseLeft : e.button.button == SDL_BUTTON_RIGHT ? kMouseRight : -1;
                 if (src < 0) break;
@@ -591,6 +639,11 @@ void handle_event(const void* ev) {
         }
         case SDL_EVENT_MOUSE_MOTION:
             g_ptr_x = e.motion.x, g_ptr_y = e.motion.y;
+            if (g_mouse_touch) {
+                float u = 0, v = 0;
+                touch_at(e.motion.x, e.motion.y, u, v);
+                g_touch_u = std::clamp(u, 0.0f, 1.0f), g_touch_v = std::clamp(v, 0.0f, 1.0f);
+            }
             if (g_captured) {
                 g_mouse_dx += e.motion.xrel;
                 g_mouse_dy += e.motion.yrel;
@@ -601,6 +654,7 @@ void handle_event(const void* ev) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             g_down.clear();
+            g_mouse_touch = false;
             capture(false);
             break;
         case SDL_EVENT_GAMEPAD_ADDED:
@@ -635,6 +689,7 @@ void handle_event(const void* ev) {
 void update() {
     std::lock_guard g(g_m);
     if (g_window) SDL_GetWindowSize(g_window, &g_win_w, &g_win_h);
+    if (g_touch_view == 2 && g_captured) capture(false);  // only the GamePad is shown: the mouse is its touch pen
     if (g_window && g_menu_open != g_pointer && !g_suspended && !g_text.active) {
         g_pointer = g_menu_open;
         drop_mouse_buttons();
@@ -661,7 +716,8 @@ void update() {
     }
     // no menu, no overlay, no text entry: the mouse is not a pointer, so no cursor over the game (user 2026-11-03) -
     // unless it was released with Esc / F11 (issue #8: to reach the window's close button)
-    const bool hide = g_window && !g_pointer && !g_suspended && !g_text.active && !g_freed &&
+    // (shown too while the GamePad image is up and the mouse is free: it is the touch pen)
+    const bool hide = g_window && !g_pointer && !g_suspended && !g_text.active && !g_freed && !(g_touch_view && !g_captured) &&
                       (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
     if (hide != g_cursor_hidden) {
         if (hide) SDL_HideCursor();
@@ -769,6 +825,11 @@ PadState read() {
     const auto merge = [](float& x, float& y, float px, float py) {
         if (px * px + py * py > x * x + y * y) x = px, y = py;
     };
+    if (g_mouse_touch) {
+        s.touch = true;
+        s.touch_x = static_cast<uint16_t>(g_touch_u * 853.0f);
+        s.touch_y = static_cast<uint16_t>(g_touch_v * 479.0f);
+    }
     for (const auto& [id, p] : g_pads) {
         s.buttons |= p.buttons;
         merge(s.lx, s.ly, p.lx, p.ly);
@@ -804,6 +865,44 @@ void repeat_held(uint32_t button, uint32_t ms) {
     g_repeat_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
 }
 
+PadState touch_state() {
+    std::lock_guard g(g_m);
+    PadState s;
+    if (g_suspended) return s;
+    if (g_mouse_touch) {
+        s.touch = true;
+        s.touch_x = static_cast<uint16_t>(g_touch_u * 853.0f);
+        s.touch_y = static_cast<uint16_t>(g_touch_v * 479.0f);
+    }
+    for (const auto& [id, p] : g_pads)
+        if (p.touch) {
+            s.touch = true;
+            s.touch_x = static_cast<uint16_t>(std::clamp(p.tx, 0.0f, 1.0f) * 853.0f);
+            s.touch_y = static_cast<uint16_t>(std::clamp(p.ty, 0.0f, 1.0f) * 479.0f);
+        }
+    return s;
+}
+
+void set_touch_view(int mode) {
+    std::lock_guard g(g_m);
+    g_touch_view = mode;
+    if (!mode) g_mouse_touch = false;
+}
+
+void set_picture_width(float factor) {
+    std::lock_guard g(g_m);
+    g_wide = std::max(1.0f, factor);
+}
+
+void set_both_controllers(bool on) {
+    std::lock_guard g(g_m);
+    g_both = on;
+}
+bool both_controllers() {
+    std::lock_guard g(g_m);
+    return g_both;
+}
+
 void set_menu_open(bool open) {
     std::lock_guard g(g_m);
     g_menu_open = open;
@@ -826,8 +925,9 @@ void take_look(float& x, float& y) {
 bool pointer_position(float& u, float& v) {
     std::lock_guard g(g_m);
     if (!g_pointer || g_win_w <= 0 || g_win_h <= 0 || g_ptr_x < 0) return false;
-    // as the presenter places the TV image: 16:9 fitted inside the window, centred
-    const float scale = std::min(g_win_w / 16.0f, g_win_h / 9.0f);
+    // as the presenter places the TV image: fitted inside the window, centred. Menus are in its middle 16:9 (all of it
+    // without widescreen)
+    const float scale = std::min(g_win_w / (16.0f * g_wide), g_win_h / 9.0f);
     const float w = 16.0f * scale, h = 9.0f * scale;
     u = (g_ptr_x - (g_win_w - w) * 0.5f) / w;
     v = (g_ptr_y - (g_win_h - h) * 0.5f) / h;
@@ -1088,6 +1188,23 @@ uint32_t pad_buttons_for(int sdl_gamepad_button) {
     std::lock_guard g(g_m);
     const auto it = g_cfg.pad.find(sdl_gamepad_button);
     return it == g_cfg.pad.end() ? 0 : it->second;
+}
+
+void note_buttons(uint32_t buttons) {
+    std::lock_guard g(g_m);
+    if (const uint32_t fresh = buttons & ~g_prev_buttons) {  // pressed since the last read: take_pressed
+        g_edges |= fresh;
+        g_edges_at = std::chrono::steady_clock::now();
+    }
+    g_prev_buttons = buttons;
+}
+
+bool take_pressed(uint32_t buttons) {
+    std::lock_guard g(g_m);
+    // only a press of the last moment: one made long before (+ for the pause menu) must not skip a later cutscene
+    const bool hit = (g_edges & buttons) != 0 && std::chrono::steady_clock::now() - g_edges_at < std::chrono::milliseconds(300);
+    g_edges &= ~buttons;
+    return hit;
 }
 
 bool is_settings_button(int b) {

@@ -69,6 +69,7 @@
 0x021C4304 sLobby::furnishingRemoveStep? # src/game/menu_mouse.cpp: house furnishing Remove (r4 = pick: state +2; state 1 the occupied-spot picker like Place, removable bit 2 of +0xBB[]); hover as the Place picker
 0x020E8DD4 questResultStep? # src/game/menu_mouse.cpp: quest results (r4 = res: state +0 / +1, hunter +0x20 of +0x21, view +0x2F, detail cursors +0x29 / +0x2A / +0x2C / +0x2D / +0x44); pointer kept on, learn screenshots per view
 0x02180870 sResult::rewardStep? # src/game/menu_mouse.cpp: solo quest results / rewards (r4 = res: state +0x2FF4, sub +2, cursor +0x3066 of +0x3067, grid +0x3073 / +0x3075, Yes / No +0x3084); pointer kept on, learn screenshots per state
+0x021571D0 sMH3GMovie::isPlaying? # src/game/movie_skip.cpp: "a cutscene movie is still playing" (sMH3GMovie+0x34 set, uMovie+0x32C != 6); a new press of + stops the movie (FUN_02156C28) and answers no
 0x02763A88 uIDStartMenu::gameOptionsStep? # src/game/game_options.cpp: Game Options list with Cha-Cha's right column (cursor, A, help)
 0x02AE1A50 cGUIInstAnimation::draw? # src/game/gui_util.cpp: vf11, draws the instance's object tree (FUN_02AF4BA8); Game Options plates drawn again as the right column
 0x0275B3DC uIDOption::gameSettingsStep? # src/game/settings_page.cpp: Game Settings page step; Cha-Cha's settings pages (Graphics Settings) on its layout

@@ -7,6 +7,7 @@
 #include "modern_camera.h"
 #include "mods.h"
 #include "presenter.h"
+#include "widescreen.h"
 
 #include <SDL3/SDL.h>
 
@@ -30,6 +31,8 @@ const std::vector<std::string> kDofNames = {"Original", "Off", "Enhanced"};
 const std::vector<std::string> kOffOn = {"Off", "On"};
 const std::vector<std::string> kOrientations = {"auto", "landscape", "flipped"};
 const std::vector<std::string> kOrientationNames = {"Auto", "Landscape", "Flipped"};
+const std::vector<std::string> kAspects = {"16:9", "21:9", "32:9", "auto"};
+const std::vector<std::string> kAspectNames = {"16:9", "21:9", "32:9", "Auto"};
 const std::vector<std::string> kLevels = {"off", "lite", "full"};  // global illumination, reflections
 const std::vector<std::string> kLevelNames = {"Off", "Lite", "Full"};
 const std::vector<int> kDistances = {100, 110, 120, 130, 140, 150, 160, 180, 200};  // percent (issue #17)
@@ -38,6 +41,8 @@ enum Row {  // seven rows a page at most (settings_page.cpp)
     kDisplayMode, kWindowSize, kResolution, kScaling, kFrameRate, kVSync,  // page 1: the screen
 #ifdef __ANDROID__
     kOrientation,  // page 1 too; does nothing on PC, so no row there
+#else
+    kAspectRatio,  // page 1 too; on Android the page is full (config.ini aspect_ratio works there)
 #endif
     kLook, kBloom, kDepthOfField, kAmbientOcclusion, kGlobalIllumination, kReflections, kVignette,  // page 2: the picture
     kModernCamera, kCameraDistance,  // page 3: the camera (user 2026-11-10)
@@ -93,6 +98,7 @@ void apply_live_settings(gfx::Presenter& presenter, const Settings& s) {
     presenter.set_sharp_scaling(s.sharp_scaling);
     if (int w = 0, h = 0; s.display_mode == "windowed" && sscanf_s(s.window_size.c_str(), "%dx%d", &w, &h) == 2)
         presenter.set_window_size(w, h);
+    game::set_aspect_mode(game::aspect_mode_from(s.aspect_ratio.c_str()));  // main.cpp's loop widens the picture
     game::set_filters(s.bloom, s.depth_of_field != "off");
     apply_effects(s);
 }
@@ -153,6 +159,9 @@ std::vector<game::SettingRow> GraphicsMenu::rows() {
 #ifdef __ANDROID__
     r[kOrientation] = {"Screen Orientation", "Android: which way up the picture is.\nAuto turns with the device; Flipped is\nLandscape turned upside down.",
                        kOrientationNames, index_of(kOrientations, s.orientation)};
+#else
+    r[kAspectRatio] = {"Aspect Ratio", "How wide the view is. 21:9 and 32:9 show\nmore of the world at the sides, with the\nHUD in the middle. Auto fits the window.",
+                       kAspectNames, index_of(kAspects, s.aspect_ratio)};
 #endif
     r[kLook] = {"Look", "Original is the game as released. Tri\ngives the world the softer look of\nMonster Hunter Tri.",
                 {"Original", "Tri"}, s.look == "tri" ? 1 : 0};
@@ -200,6 +209,8 @@ void GraphicsMenu::change(int row, int value) {
         case kVSync: s.vsync = value != 0; break;
 #ifdef __ANDROID__
         case kOrientation: s.orientation = at(kOrientations); break;
+#else
+        case kAspectRatio: s.aspect_ratio = at(kAspects); break;
 #endif
         case kLook: s.look = value ? "tri" : "original"; break;
         case kBloom: s.bloom = value != 0; break;
