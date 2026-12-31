@@ -13,6 +13,7 @@
 //        MH3U_EXIT_AFTER_FRAMES=N stops after N frames and prints statistics.
 #include "app_paths.h"
 #include "boot_prompts.h"
+#include "game_folder.h"
 #include "filters.h"
 #include "camera_speed.h"
 #include "modern_camera.h"
@@ -23,6 +24,7 @@
 #include "grab_escape.h"
 #include "hammer_spin.h"
 #include "charm_table.h"
+#include "defense_bonus.h"
 #include "movie_skip.h"
 #include "widescreen.h"
 #include "lance_charge.h"
@@ -296,6 +298,7 @@ void settings_env(const boot::Settings& s, bool headless) {
 }
 
 // Window events: host input, and the binding screens while they wait for a key / button.
+std::atomic<bool> g_exit_game{false};  // CFG > Exit Game: the main loop ends as if the window was closed
 std::unique_ptr<boot::GraphicsMenu> g_graphics;  // Game Options > Graphics Settings
 boot::TextureDump g_texture_dump;                 // Game Options > Texture Dump
 std::unique_ptr<boot::ControlsMenu> g_controls;   // Game Options > Controller Settings (our controller remapping)
@@ -381,12 +384,27 @@ int main(int argc, char** argv) {
     else
 #ifdef __ANDROID__
         err = "Cha-Cha needs your own dump of Monster Hunter 3 Ultimate (US) with update v32 to play: a .wua file, or the "
-              "game's folders (code, content, meta).\n\nCopy it into a folder named \"game\" in " + utf8(paths.data) +
-              " (connect the device to a PC over USB: Android/data/<this app>/files).";
+              "game's folders (code, content, meta).\n\nChoose the folder it is in, or copy it into a folder named \"game\" in " +
+              utf8(paths.data) + " (from a PC over USB: Android/data/<this app>/files).";
 #else
         err = "Cha-Cha needs your own dump of Monster Hunter 3 Ultimate (US) with update v32 to play: a .wua file, or the "
               "game's folders (code, content, meta).\n\nPut it in a folder named \"game\" next to Cha-Cha.exe, or add a line "
               "game=<path to it> to " + utf8(paths.config()) + ".";
+#endif
+#ifdef __ANDROID__
+    while (!game && !args.headless && !args.install) {  // the player may choose the folder the game is in (issue #23)
+        const std::string text = sources.empty() ? err : "Cha-Cha can't play the game files it was given:\n\n" + err;
+        const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose folder"},
+                                                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Close"}};
+        const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Cha-Cha - game files", text.c_str(), 2, buttons, nullptr};
+        int button = 0;
+        if (!SDL_ShowMessageBox(&box, &button) || button != 1) return 1;
+        const stdfs::path folder = boot::choose_game_folder();
+        sources = folder.empty() ? std::vector<stdfs::path>{} : boot::game_sources_in(folder);
+        if (folder.empty()) err = "No folder was chosen. Choose one on this device's storage or SD card, and allow Cha-Cha to access files.";
+        else if (sources.empty()) err = "There is no game in " + utf8(folder) + ": a .wua file, or the game's folders (code, content, meta).";
+        else if ((game = fs::open_game(sources, &err)) && !boot::save_game_sources(paths, sources)) std::printf("cannot write config.ini\n");
+    }
 #endif
     if (!game && !args.headless && !args.install) {  // nothing to play: say what is needed
         const std::string text = sources.empty() ? err : "Cha-Cha can't play the game files it was given:\n\n" + err;
@@ -553,10 +571,11 @@ int main(int argc, char** argv) {
     }
     // hand-written game code (src/): replacements of recompiled functions listed in config/overrides.txt
     game::register_boot_prompts(settings.skip_boot_notices);
-    game::register_filters(settings.bloom, settings.depth_of_field != "off");
+    game::register_filters(settings.bloom == "original", settings.depth_of_field != "off");
     game::register_frame_limit(!headless);  // windowed runs pace frames themselves (FRAME RATE LIMIT)
     game::register_camera_speed();  // camera turns and eases by the frame time, not per frame
     game::set_modern_camera(settings.modern_camera);                                   // CFG > Camera Settings
+    game::set_camera_follow(settings.camera_follow);
     game::set_camera_distance(static_cast<float>(settings.camera_distance) / 100.0f);  // (issue #17)
     game::set_modern_camera_mouse({&input::take_look, &input::set_direct_look});  // the Modern Camera mod's mouse
     game::register_widescreen();    // 21:9 / 32:9: the camera's aspect and name tags (the renderer widens the picture)
@@ -575,6 +594,7 @@ int main(int argc, char** argv) {
     game::register_play_log(play_watch);
     game::register_text_trace();  // MH3U_TRACE_TEXT: who asks for which text
     game::register_movie_skip([] { return input::take_pressed(input::kPlus); });  // + skips a cutscene movie
+    game::register_defense_bonus();  // No Defense Bonus (a mod): without the western release's +50
     game::register_charm_table();  // Charm Table Fix (a mod): talismans from any charm table
     game::register_monster_hp();  // Quest Scaling (a mod): monster HP for the hunters on a Port Tanzia quest
     game::register_dlc_menu([] { dlc_content.save_mods(); }, [] { g_texture_dump.cancel(); });  // main menu > DLC: Official / Quests / Mods
@@ -583,7 +603,7 @@ int main(int argc, char** argv) {
     g_keys = std::make_unique<boot::ControlsMenu>(boot::ControlsMenu::Kind::Keyboard);
     game::register_game_options({g_graphics->display_page(), g_graphics->graphics_page(), g_controls->page(), g_keys->page()});
     g_graphics->set_mods_saved([] { dlc_content.save_mods(); });
-    game::register_field_gfx(g_graphics->page());  // the field menu's CFG tab: Display / Graphics / Camera Settings, Mods
+    game::register_field_gfx(g_graphics->page(), [] { g_exit_game = true; });  // the field menu's CFG tab: Display / Graphics / Camera Settings, Mods
     if (char* v = nullptr; _dupenv_s(&v, &frames_len, "MH3U_DUMP_ALL_TEXTURES") == 0 && v) {  // the whole dump at boot (checks)
         g_texture_dump.start(vfs, std::string(v) == "1" ? paths.data / "texture_dump" : stdfs::path(reinterpret_cast<const char8_t*>(v)));
         std::free(v);
@@ -694,7 +714,7 @@ int main(int argc, char** argv) {
     const bool profiling = profiler::running();  // also log the FPS every 5 s
     float widescreen = 1.0f;
     while (!guest_done) {
-        bool closed = !headless && !presenter.pump_events();
+        bool closed = (!headless && !presenter.pump_events()) || g_exit_game;
         {  // Aspect ratio: fixed, or the window's shape (auto); applied from the next frame
             int ww = 0, wh = 0;
             if (presenter.window_handle()) SDL_GetWindowSizeInPixels(static_cast<SDL_Window*>(presenter.window_handle()), &ww, &wh);

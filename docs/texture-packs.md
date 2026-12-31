@@ -35,7 +35,7 @@ from then on is written to `<data folder>/texture_dump/` under its replacement n
 loaded, the next time they are drawn. Toasts show the folder and a running count. For runs, `MH3U_DUMP_TEXTURES=1`
 does the same, and `MH3U_DUMP_TEXTURES=<folder>` writes somewhere else.
 
-- **Formats.** Dumps are DDS level 0 in the game's own format: BC1 / BC3 (DXT1 / DXT5), or RGBA8. They open in
+- **Formats.** Dumps are DDS files with all of the texture's mips, in the game's own format: BC1 / BC3 (DXT1 / DXT5), or RGBA8. They open in
   Paint.NET, GIMP and texconv.
 - **Not dumped:**
   - videos and other textures the CPU rewrites every frame;
@@ -47,8 +47,10 @@ does the same, and `MH3U_DUMP_TEXTURES=<folder>` writes somewhere else.
 - **Format.** Any size and aspect ratio works, though keeping the original's aspect ratio is wise. Supported formats:
   - BC1, BC2, BC3, BC4, BC5, BC7, from a DX10 header or the DXT1/3/5, ATI1/2 FourCCs;
   - RGBA8 / BGRA8.
-- **Mips.** Include them in the file, or the texture shimmers in the distance. Only the levels that are present are
-  used.
+- **Mips.** Include them in the file, or the texture shimmers in the distance or when it is drawn small. Only the
+  levels that are present are used. They are used even where the game's own texture has none (icons, for example).
+- **Dumps from 0.2.1 or older** have no mips, and files already in the dump folder are kept: move the old folder away
+  and dump again to get them.
 - **Colour space.** sRGB vs UNORM follows the original texture, not the file.
 - **Loading.** A replacement is loaded the first time its texture is uploaded, and again when the game reloads it.
 

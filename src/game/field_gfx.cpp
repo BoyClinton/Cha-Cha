@@ -67,13 +67,17 @@ constexpr TabRow kTabRows[] = {
     {"Graphics Settings", "How the game looks: Tri's look, bloom,\r\ndepth of field, lighting and reflections."},
     {"Camera Settings", "The quest camera: the Modern Camera and\r\nhow far back the camera sits."},
     {"Mods", "Cha-Cha's mods: gathering, delivery, quest\r\nmarkers, scaling, textures: on or off."},
+    {"Exit Game", "Closes Cha-Cha. Save first: what you did\r\nsince your last save is lost."},
 };
-constexpr int kTabRowCount = 4;
+constexpr int kTabRowCount = 5, kExitRow = 4;  // the last row is no set: chosen twice, it closes the program
+constexpr const char *kExitSure = "Exit Now?", *kExitSureHelp = "Choose it again to close Cha-Cha. What you\r\ndid since your last save is lost.";
 
 SettingsPage g_page;
 std::vector<SettingRow> g_rows;  // the whole page; a set is one of its pages
 bool g_gfx = false;              // the CFG tab is open
 int g_tab_row = 0;               // its cursor
+bool g_exit_sure = false;        // Exit Game was chosen once
+void (*g_exit)() = nullptr;      // closes the program
 int g_walk = -1;                 // the game's tab to reach (leaving CFG), by right presses
 // the Options screen with our settings
 int g_open = -1;         // a set being opened (walking to Info's Options)
@@ -184,7 +188,7 @@ bool options_input(ppc::Context& ctx, uint8_t* base, uint32_t pad) {
 bool pad_hook(ppc::Context& ctx, uint8_t* base) {
     const uint32_t menu = ppc::ld32(base, kSMenu), pad = ppc::ld32(base, gui::kSAppPad);
     if (!menu || !pad || !base[menu + kOpen]) {
-        g_gfx = false, g_walk = -1, g_open = -1, g_set = -1, g_edit = false;
+        g_gfx = false, g_walk = -1, g_open = -1, g_set = -1, g_edit = false, g_exit_sure = false;
         return false;
     }
     const bool list = base[menu + kView] == 0;
@@ -256,10 +260,17 @@ bool pad_hook(ppc::Context& ctx, uint8_t* base) {
     const uint32_t dirs = pressed | repeat;
     clear_pad(base, pad, gui::kCancel);
     if (pressed & gui::kCancel) {
-        g_gfx = false;  // B closes the menu, as on the game's tabs
+        g_gfx = g_exit_sure = false;  // B closes the menu, as on the game's tabs
         return false;
     }
+    const int row_before = g_tab_row;
     const auto open = [&](int set) {
+        if (set == kExitRow) {
+            sound(ctx, base, kDecideSound);
+            if (g_exit_sure && g_exit) g_exit();
+            g_exit_sure = !g_exit_sure;
+            return;
+        }
         g_open = set, g_open_frames = 0;  // (the game's own A on Options plays its open sound)
     };
     if (dirs & gui::kUp) g_tab_row = (g_tab_row + kTabRowCount - 1) % kTabRowCount, sound(ctx, base, kMoveSound);
@@ -284,6 +295,7 @@ bool pad_hook(ppc::Context& ctx, uint8_t* base) {
             else g_tab_walk.click(hit);
         }
     }
+    if (g_tab_row != row_before || !g_gfx) g_exit_sure = false;
     return true;
 }
 
@@ -313,13 +325,13 @@ PPC_FUNC(list_step) {
             if (i >= kTabRowCount) continue;
             base[row + 1] = i == g_tab_row;
             base[row + 2] = 1;
-            ppc::st32(base, row + 8, text(kTabRows[i].label));
+            ppc::st32(base, row + 8, text(i == kExitRow && g_exit_sure ? kExitSure : kTabRows[i].label));
         }
     }
     sub_026615A8__orig(ctx, base);
     if (g_gfx) {  // our help (after the game's)
         const ppc::Context keep = ctx;
-        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(kTabRows[g_tab_row].help), ctx.r[5] = 0;
+        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(g_tab_row == kExitRow && g_exit_sure ? kExitSureHelp : kTabRows[g_tab_row].help), ctx.r[5] = 0;
         sub_02144928(ctx, base);
         ctx = keep;
     }
@@ -372,7 +384,8 @@ PPC_FUNC(options_step) {
 
 }  // namespace
 
-void register_field_gfx(SettingsPage page) {
+void register_field_gfx(SettingsPage page, void (*exit)()) {
+    g_exit = exit;
     g_page = std::move(page);
     ppc::set_override(0x026615A8, &list_step);
     ppc::set_override(0x02664F74, &options_step);

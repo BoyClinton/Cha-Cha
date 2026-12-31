@@ -413,6 +413,12 @@ constexpr HudShader kHudShaders[] = {
 };
 
 // ---- device resources -----------------------------------------------------------------------------------------
+// A texture level read out of guest memory: rows of row_elements elements (padded as the game keeps them).
+struct LinearLevel {
+    std::vector<uint8_t> data;
+    uint32_t row_elements = 0;
+};
+
 struct Image {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory mem = VK_NULL_HANDLE;
@@ -431,6 +437,7 @@ struct Image {
     uint32_t seen_epoch = 0;  // guest-memory write epoch when the contents were last checked (texture())
     std::unique_ptr<Image> depth_alias;  // R32F render target sampled with depth compare
     std::unique_ptr<Image> snapshot;     // copy for draws that sample their own render target
+    bool pack = false;                   // is a texture pack's image
     std::unique_ptr<Image> replacement;  // texture pack image sampled instead (replace_texture())
     uint64_t uploaded_frame = ~0ull;     // last upload: a texture re-uploaded every frame is not looked up in packs
     // bumped by transition() into a writable layout (every render, clear, copy or upload goes through one);
@@ -590,8 +597,8 @@ private:
     void set_texture_dump(bool on) override { want_dump_ = on; }
     uint64_t texture_dumps() const override { return n_dumped_; }
     void init_packs();
-    void replace_texture(Image& img, const GuestSurface& s, const FormatDesc& fd, size_t image_bytes, const std::vector<uint8_t>& level0,
-                         uint32_t row_elements);
+    void replace_texture(Image& img, const GuestSurface& s, const FormatDesc& fd, size_t image_bytes,
+                         const std::vector<LinearLevel>& levels);
     void set_texture_packs(bool on) override { want_packs_ = on; }
 
     void warn(const std::string& w) {
@@ -629,9 +636,8 @@ private:
     }
     Image* target(const GuestSurface& s, bool depth, bool upload);
     Image* texture(const TextureBinding& t, uint32_t sampler_type);
-    // level0 (optional): also returns level 0 / layer 0 untiled, rows of *row_elements elements (texture dumps)
-    void upload_surface(Image& img, const GuestSurface& s, const FormatDesc& fd, uint32_t layers, std::vector<uint8_t>* level0 = nullptr,
-                        uint32_t* row_elements = nullptr);
+    // linear (optional): also returns layer 0 of every level untiled (texture dumps)
+    void upload_surface(Image& img, const GuestSurface& s, const FormatDesc& fd, uint32_t layers, std::vector<LinearLevel>* linear = nullptr);
     Image* depth_alias(Image& color);
     void scan_writes();
     Image* snapshot(Image& img);
@@ -697,13 +703,15 @@ private:
     // scene effects (MH3U_AO, MH3U_DOF; tunables MH3U_AO_RADIUS etc.): once a frame on the TV-sized scene target
     bool ao_ = false, dof_ = false;  // this frame's (from want_*, set_effects)
     int gi_ = 0, ssr_ = 0;           // this frame's level: 0 off, 1 Lite, 2 Full
-    std::atomic<bool> want_look_{false}, want_ao_{false}, want_dof_{false}, want_vignette_{false};
+    std::atomic<bool> want_look_{false}, want_glow_{false}, want_ao_{false}, want_dof_{false}, want_vignette_{false};
     std::atomic<int> want_gi_{0}, want_ssr_{0};
+    bool glow_ = false;                    // this frame's Tri bloom (in the same pass as the Tri look)
     bool tri_ = false, vignette_ = false;  // this frame's Tri scene pass / vignette post pass (look_ = the vignette)
-    void set_effects(bool tri_look, bool ambient_occlusion, bool depth_of_field, bool vignette, int global_illumination,
+    void set_effects(bool tri_look, bool tri_bloom, bool ambient_occlusion, bool depth_of_field, bool vignette, int global_illumination,
                      int reflections) override {
         want_vignette_ = vignette;
         want_look_ = tri_look;
+        want_glow_ = tri_bloom;
         want_ao_ = ambient_occlusion;
         want_dof_ = depth_of_field;
         want_gi_ = std::clamp(global_illumination, 0, 2);
@@ -711,6 +719,7 @@ private:
     }
     void latch_effects() {  // this frame's effects from the wanted ones (where their passes exist)
         tri_ = want_look_ && tri_fs_;
+        glow_ = want_glow_ && tri_fs_;
         vignette_ = want_vignette_;
         look_ = vignette_ && post_pipe_ ? 1 : 0;
         ao_ = want_ao_ && ao_fs_;
@@ -1164,8 +1173,7 @@ uint32_t texture_levels(const GuestSurface& s) {
 
 // Detiles every level and layer of a guest surface (addressing from runtime/gfx/addrlib) into a staging allocation and
 // copies it into the image.
-void VkRenderer::upload_surface(Image& img, const GuestSurface& s, const FormatDesc& fd, uint32_t layers, std::vector<uint8_t>* level0,
-                                uint32_t* row_elements) {
+void VkRenderer::upload_surface(Image& img, const GuestSurface& s, const FormatDesc& fd, uint32_t layers, std::vector<LinearLevel>* linear) {
     const addrlib::SurfaceDesc d = surface_desc(s);
     std::vector<addrlib::Level> lv;
     size_t total = 0;
@@ -1197,10 +1205,7 @@ void VkRenderer::upload_surface(Image& img, const GuestSurface& s, const FormatD
             if (layer == 0) {
                 c.bufferRowLength = fd.block ? l.width * 4 : l.width;
                 c.bufferImageHeight = img.type == VK_IMAGE_TYPE_1D ? 0 : fd.block ? l.height * 4 : l.height;
-                if (level == 0 && level0) {
-                    level0->assign(dst, dst + n * l.bytes);
-                    if (row_elements) *row_elements = l.width;
-                }
+                if (linear) linear->push_back({std::vector<uint8_t>(dst, dst + n * l.bytes), l.width});
             }
             at += n * l.bytes;
         }
@@ -1449,9 +1454,9 @@ void VkRenderer::init_packs() {
 
 // After an upload: the texture's level-0 CRC names its replacement (tex_<w>x<h>_<crc>.dds) and its dump file.
 void VkRenderer::replace_texture(Image& img, const GuestSurface& s, const FormatDesc& fd, size_t image_bytes,
-                                 const std::vector<uint8_t>& level0, uint32_t row_elements) {
+                                 const std::vector<LinearLevel>& levels) {
     const uint32_t crc = texpack::crc32(base_ + s.image, image_bytes);
-    if (dumping_ && !level0.empty()) {
+    if (dumping_ && !levels.empty()) {
         const uint32_t dxgi = dump_dxgi(fd.vk);
         const uint64_t k = uint64_t{s.width} << 48 | uint64_t{s.height} << 32 | crc;
         if (dxgi && dumped_.insert(k).second) {
@@ -1459,11 +1464,17 @@ void VkRenderer::replace_texture(Image& img, const GuestSurface& s, const Format
             std::error_code ec;
             if (!std::filesystem::exists(file, ec)) {
                 // crop the padded rows to the texture's own size
-                const uint32_t ew = fd.block ? (s.width + 3) / 4 : s.width, eh = fd.block ? (s.height + 3) / 4 : s.height;
-                std::vector<uint8_t> out(size_t{ew} * eh * fd.bytes);
-                for (uint32_t y = 0; y < eh && size_t{y + 1} * row_elements * fd.bytes <= level0.size(); ++y)
-                    std::memcpy(&out[size_t{y} * ew * fd.bytes], &level0[size_t{y} * row_elements * fd.bytes], size_t{ew} * fd.bytes);
-                if (texpack::write_dds(file, dxgi, s.width, s.height, out.data(), out.size())) ++n_dumped_;
+                std::vector<uint8_t> out;
+                for (size_t i = 0; i < levels.size(); ++i) {
+                    const LinearLevel& l = levels[i];
+                    const uint32_t w = std::max(1u, s.width >> i), h = std::max(1u, s.height >> i);
+                    const uint32_t ew = fd.block ? (w + 3) / 4 : w, eh = fd.block ? (h + 3) / 4 : h;
+                    const size_t at = out.size(), row = size_t{ew} * fd.bytes, src_row = size_t{l.row_elements} * fd.bytes;
+                    out.resize(at + row * eh);
+                    for (uint32_t y = 0; y < eh && y * src_row + row <= l.data.size(); ++y)
+                        std::memcpy(&out[at + y * row], &l.data[y * src_row], row);
+                }
+                if (texpack::write_dds(file, dxgi, s.width, s.height, out.data(), out.size(), static_cast<uint32_t>(levels.size()))) ++n_dumped_;
                 else warn("can't write texture dumps to " + dump_dir_.string());
             }
         }
@@ -1499,6 +1510,7 @@ void VkRenderer::replace_texture(Image& img, const GuestSurface& s, const Format
                            copies.data());
     r->surf = s;
     r->base_swizzle = fd.swizzle;
+    r->pack = true;
     img.replacement = std::move(r);
     ++n_replaced_;
 }
@@ -1565,12 +1577,11 @@ Image* VkRenderer::texture(const TextureBinding& t, uint32_t sampler_type) {
             // packs replace plain 2D textures; one re-uploaded in consecutive frames is CPU-animated: not looked up
             const bool dynamic = img->uploaded_frame + 1 == frame_;
             const bool lookup = (packs_.size() || dumping_) && type == VK_IMAGE_TYPE_2D && !cube && !dynamic;
-            std::vector<uint8_t> level0;
-            uint32_t row = 0;
-            upload_surface(*img, s, fd, type == VK_IMAGE_TYPE_1D ? 1 : layers, lookup && dumping_ ? &level0 : nullptr, &row);
+            std::vector<LinearLevel> linear;
+            upload_surface(*img, s, fd, type == VK_IMAGE_TYPE_1D ? 1 : layers, lookup && dumping_ ? &linear : nullptr);
             img->uploaded_frame = frame_;
             if (img->replacement && (dynamic || lookup)) fc().garbage.push_back(std::move(img->replacement));  // may be in flight
-            if (lookup) replace_texture(*img, s, fd, image_bytes, level0, row);
+            if (lookup) replace_texture(*img, s, fd, image_bytes, linear);
         }
     }
     if (img->replacement && want_packs_) {
@@ -2023,7 +2034,7 @@ bool VkRenderer::scan_out(const GuestSurface& s, bool gamepad) {
 
 void VkRenderer::draw(const DrawState& st, const DrawCall& call) {
     if (!call.count || !call.instances) return;
-    if ((ao_ || dof_ || gi_ || ssr_ || tri_) && !scene_done_) scene_hook(st);
+    if ((ao_ || dof_ || gi_ || ssr_ || tri_ || glow_) && !scene_done_) scene_hook(st);
     // the vertex/index caches point into the vertex arena: bound them here, before any entry is in use
     if (varena_bytes_ > (256ull << 20) || vcache_bytes_ > (512ull << 20) || icache_.size() > 65536)  // bound: start over
         retire_vertex_arena();
@@ -2454,7 +2465,12 @@ void VkRenderer::draw(const DrawState& st, const DrawCall& call) {
             else if (vt == VK_IMAGE_VIEW_TYPE_1D) vt = VK_IMAGE_VIEW_TYPE_2D;  // mismatched target: avoid an invalid view
             if (vt == VK_IMAGE_VIEW_TYPE_CUBE && !img->cube) vt = VK_IMAGE_VIEW_TYPE_2D;
             transition(*img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-            imgs[i] = {sampler(st.stage[s].samp[slot], shadow), view(*img, vt, swz, aspect), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            SamplerState samp = st.stage[s].samp[slot];
+            if (img->pack && img->levels > 1) {  // a pack's smaller levels are used even where the game's texture has none
+                samp.words[0] = (samp.words[0] & ~(3u << 16)) | 1u << 15 | 2u << 16;  // linear, also between levels
+                samp.words[1] = (img->levels - 1) * 256;                             // LOD 0 to the last
+            }
+            imgs[i] = {sampler(samp, shadow), view(*img, vt, swz, aspect), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = sets[s];
             w.dstBinding = abi::sampler_binding(slot);
@@ -3041,7 +3057,9 @@ void main() {
 // "Tri" (Monster Hunter Tri on the Wii) on the 3D scene, before the game's own bloom and the HUD: muted, near-neutral
 // colour, milky lifted shadows, a soft wide glow, and grey-blue haze growing with distance (atmospheric perspective). The first version graded the whole TV image instead (HUD included) with a ring-shaped
 // glow, less saturation and lifted grey shadows: washed out with ghosted edges ("ugly", user 2026-10-28).
-// p.a = (glow radius px, haze strength, haze start, haze per unit), p.b = (glow strength, -, -, -).
+// p.a = (glow radius px, haze strength, haze start, haze per unit), p.b = (glow strength: the Tri
+// bloom, 0 off; 1 with the Tri look, 0 with the Tri bloom alone; -, -). The Tri bloom takes the place of the game's own
+// (filters.cpp skips that): both together were too bright (issue #35).
 const char* kTriSceneFs = R"(
 layout(set = 0, binding = 0) uniform sampler2D src;
 layout(set = 0, binding = 1) uniform sampler2D depth;
@@ -3057,7 +3075,7 @@ void main() {
     vec3 c = c4.rgb;
     float d = texelFetch(depth, ivec2(uv * vec2(ds)), 0).r;
     // haze towards the distance (not on the sky)
-    if (d < 0.99999) {
+    if (d < 0.99999 && p.b.y > 0.0) {
         float z = lin(d);
         float f = p.a.y * (1.0 - exp(-max(z - p.a.z, 0.0) * p.a.w));
         c = mix(c, vec3(0.70, 0.74, 0.77), f);
@@ -3065,8 +3083,8 @@ void main() {
     // glow: 24 taps on a golden-angle spiral, weighted towards the centre
     vec2 px = 1.0 / vec2(textureSize(src, 0));
     vec3 glow = vec3(0.0);
-    float gw = 0.0;
-    for (int i = 0; i < 24; ++i) {
+    float gw = 1e-6;
+    for (int i = 0; i < 24 && p.b.x > 0.0; ++i) {
         float a = float(i) * 2.3999632, r = sqrt((float(i) + 0.5) / 24.0);
         float w = exp(-3.0 * r * r);
         glow += bright(uv + vec2(cos(a), sin(a)) * r * p.a.x * px) * w;
@@ -3078,9 +3096,11 @@ void main() {
     // 0.114 vs 0.071), a little brighter (mean 0.344 vs 0.296), same spread
     // (this pass comes before the game's bloom and tone pass, which amplify lift and desaturation: the values are fitted
     // on the final frame, not taken from the measured ratios directly)
-    c *= vec3(1.0, 1.0, 1.035);
-    c = mix(vec3(luma(c)), c, 0.80);
-    c = clamp(c, 0.0, 1.0) * 0.975 + 0.016;
+    if (p.b.y > 0.0) {
+        c *= vec3(1.0, 1.0, 1.035);
+        c = mix(vec3(luma(c)), c, 0.80);
+        c = clamp(c, 0.0, 1.0) * 0.975 + 0.016;
+    }
     c += glow * vec3(1.0, 0.97, 0.90) * p.b.x;
     frag = vec4(clamp(c, 0.0, 1.0), c4.a);
 }
@@ -3511,9 +3531,10 @@ void VkRenderer::scene_effects(Image& color, Image& depth) {
         low_res(ssr_fs_[ssr_ - 1], ssr_apply_fs_, FxBlend::Over, ssr_img_, ssr_blur_img_, kLoFormat, ssr_ == 2 ? 2 : 4, ps, nullptr,
                 water_mask_.get());
     }
-    if (tri_) {
+    if (tri_ || glow_) {
         Image* src = snapshot(color);
-        const float pt[8] = {tri_glow_radius_ * static_cast<float>(color.height) / 1080.0f, tri_haze_, tri_haze_start_, tri_haze_k_, tri_glow_};
+        const float pt[8] = {tri_glow_radius_ * static_cast<float>(color.height) / 1080.0f, tri_haze_, tri_haze_start_, tri_haze_k_,
+                             glow_ ? tri_glow_ : 0.0f, tri_ ? 1.0f : 0.0f};
         fx_pass(fx_pipeline(tri_fs_, color.format, FxBlend::None), color, {src, &depth}, pt);
     }
     if (dof_) {

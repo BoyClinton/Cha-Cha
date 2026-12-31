@@ -133,21 +133,21 @@ bool read_dds(const stdfs::path& file, Dds& out, std::string* error) {
     return true;
 }
 
-bool write_dds(const stdfs::path& file, uint32_t dxgi, uint32_t width, uint32_t height, const uint8_t* data, size_t n) {
+bool write_dds(const stdfs::path& file, uint32_t dxgi, uint32_t width, uint32_t height, const uint8_t* data, size_t n, uint32_t levels) {
     std::array<uint8_t, 148> h{};
     wr32(&h[0], fourcc('D', 'D', 'S', ' '));
     uint8_t* hd = &h[4];
     wr32(hd + 0, 124);
     const bool block = level_bytes(dxgi, 4, 4) < 64;
-    wr32(hd + 4, 0x1 | 0x2 | 0x4 | 0x1000 | (block ? 0x80000 : 0x8));  // caps, height, width, pixelformat, linear/pitch
+    wr32(hd + 4, 0x1 | 0x2 | 0x4 | 0x1000 | (block ? 0x80000 : 0x8) | (levels > 1 ? 0x20000 : 0));  // caps, height, width, pixelformat, linear/pitch, mipmap count
     wr32(hd + 8, height);
     wr32(hd + 12, width);
     wr32(hd + 16, static_cast<uint32_t>(block ? level_bytes(dxgi, width, height) : size_t{width} * 4));
-    wr32(hd + 24, 1);
+    wr32(hd + 24, levels);
     wr32(hd + 72, 32);
     wr32(hd + 76, 4);
     wr32(hd + 80, fourcc('D', 'X', '1', '0'));
-    wr32(hd + 104, 0x1000);  // DDSCAPS_TEXTURE
+    wr32(hd + 104, 0x1000 | (levels > 1 ? 0x400008 : 0));  // DDSCAPS_TEXTURE, MIPMAP | COMPLEX
     wr32(&h[128], dxgi);
     wr32(&h[132], 3);  // TEXTURE2D
     wr32(&h[140], 1);  // array size

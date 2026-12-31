@@ -1,8 +1,8 @@
 // The whole game's textures written out for texture packs: every rTexture in every .arc under /vol/content (the
 // update shadowing the base, as the game sees it), as tex_<w>x<h>_<CRC32>.dds - the CRC over level 0 as the file
 // holds it, which is how it sits in guest memory (GX2-tiled), so the names are the ones the renderer looks up and
-// its own dump writes (runtime/gfx/renderer.cpp replace_texture). Level 0 detiled, in the texture's format (BC1, BC3,
-// RGBA8). Cube maps are left out, as packs cannot replace them.
+// its own dump writes (runtime/gfx/renderer.cpp replace_texture). Every level detiled, in the texture's format (BC1,
+// BC3, RGBA8; docs/formats/tex.md, Mip layout). Cube maps are left out, as packs cannot replace them.
 //
 // ARC (docs/formats/arc.md): u32 magic 0x00435241, u16 version, u16 count, then 0x50-byte entries (path[64], type
 // hash, compressed size, size << 3 | flags, offset); entries are zlib streams. TEX (docs/formats/tex.md,
@@ -111,7 +111,7 @@ void TextureDump::run(const fs::OverlayFs& vfs) {
             tex.clear();
             if (!recomp::zlib_inflate(d.data() + off, csize, tex)) tex.assign(d.data() + off, d.data() + off + csize);
             if (tex.size() < 16 || be32(tex.data()) != kTexMagic || (size && tex.size() != size)) continue;
-            const uint32_t b = be32(tex.data() + 8), c = be32(tex.data() + 12);
+            const uint32_t mips = std::max(1u, be32(tex.data() + 8) >> 26), b = be32(tex.data() + 8), c = be32(tex.data() + 12);
             const uint32_t w = (b >> 13) & 0x1FFF, h = b & 0x1FFF, faces = c >> 24, format = (c >> 16) & 0xFF;
             uint32_t block = 0, bpe = 0, dxgi = 0;
             switch (format) {
@@ -130,11 +130,21 @@ void TextureDump::run(const fs::OverlayFs& vfs) {
             if (!seen.insert(uint64_t{w} << 48 | uint64_t{h} << 32 | crc).second) continue;
             const std::filesystem::path file = out_ / gfx::texpack::file_name(w, h, crc);
             if (std::filesystem::exists(file, ec)) continue;
-            gfx::SurfaceLevel s;
-            s.width = ew, s.height = eh, s.bpp = bpe * 8, s.tile_mode = tiled2d ? 4 : 2, s.pitch = pitch;
-            linear.assign(size_t{ew} * eh * bpe, 0);
-            gfx::detile(tex.data() + 16, linear.data(), s);
-            if (gfx::texpack::write_dds(file, dxgi, w, h, linear.data(), linear.size())) ++written_;
+            linear.clear();
+            uint32_t levels = 0;
+            bool macro = tiled2d;  // a level under a macro tile is 1D, and so are all after it
+            for (size_t at = 16; levels < mips && (levels == 0 || (w >> levels) || (h >> levels)); ++levels) {
+                gfx::SurfaceLevel s;
+                s.width = (std::max(1u, w >> levels) + block - 1) / block, s.height = (std::max(1u, h >> levels) + block - 1) / block;
+                if (levels && (s.width < 32 || s.height < 16)) macro = false;
+                s.bpp = bpe * 8, s.tile_mode = macro ? 4 : 2, s.pitch = align(s.width, macro ? 32 : 8);
+                const size_t bytes = size_t{s.pitch} * align(s.height, macro ? 16 : 8) * bpe, to = linear.size();
+                if (at + bytes > tex.size()) break;
+                linear.resize(to + size_t{s.width} * s.height * bpe);
+                gfx::detile(tex.data() + at, linear.data() + to, s);
+                at += bytes;
+            }
+            if (gfx::texpack::write_dds(file, dxgi, w, h, linear.data(), linear.size(), levels)) ++written_;
         }
     }
     std::printf("texture dump: %s, %zu files written (%zu textures)\n", cancel_ ? "cancelled" : "done", written_.load(), done_.load());

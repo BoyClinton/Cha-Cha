@@ -39,7 +39,7 @@ struct Settings {
     bool sharp_scaling = false;              // the game image scaled to the window with nearest pixels, not smoothed
     // the picture's shape: "16:9" (the game's), "21:9", "32:9" (wider 3D view, HUD in the middle 16:9) or "auto" (the window's)
     std::string aspect_ratio = "16:9";
-    bool bloom = true;
+    std::string bloom = "original";  // "off", "original" (the game's own) or "tri" (a softer glow of ours in its place)
     // "off", "original" (the game's own DOF filters, where it uses them) or "enhanced" (also our gameplay DOF)
     std::string depth_of_field = "original";
     bool ambient_occlusion = false;  // our screen-space AO (the game has none)
@@ -57,6 +57,7 @@ struct Settings {
     // CFG > Camera Settings (user 2026-11-10): the Modern Camera (src/game/modern_camera.cpp) and the quest camera's
     // distance from the hunter in percent of the game's own (issue #17)
     bool modern_camera = false;
+    bool camera_follow = true;  // the Modern Camera drifts back behind the running hunter
     int camera_distance = 100;
     bool operator==(const Settings&) const = default;
 };
@@ -65,6 +66,8 @@ bool save_settings(const AppPaths& p, const Settings& s);
 
 // Dump locations inside a source checkout (extracted/, game/*.wua), for development runs.
 std::vector<std::filesystem::path> repo_game_sources(const AppPaths& p);
+// The game in a folder: its .wua files, else the folder itself if it has folders in it (dumped titles); empty if neither.
+std::vector<std::filesystem::path> game_sources_in(const std::filesystem::path& dir);
 // A "game" folder next to the exe or in the data folder: its .wua files, else the folder itself (dumped titles).
 std::vector<std::filesystem::path> folder_game_sources(const AppPaths& p);
 

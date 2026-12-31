@@ -149,7 +149,7 @@ public:
     virtual void save_caches() = 0;
     // Our full-screen effects (any thread; applied from the next frame). global_illumination and reflections are levels:
     // 0 off, 1 Lite, 2 Full.
-    virtual void set_effects(bool tri_look, bool ambient_occlusion, bool depth_of_field, bool vignette, int global_illumination,
+    virtual void set_effects(bool tri_look, bool tri_bloom, bool ambient_occlusion, bool depth_of_field, bool vignette, int global_illumination,
                              int reflections) = 0;
     // Widescreen (any thread; from the end of the frame): the TV-sized render targets (tv_w x tv_h, the guest TV
     // buffer, and their 1/2 .. 1/16 copies) are made `factor` times wider (1 = 16:9); the game's HUD shaders (MH3U_HUD_SHADERS)

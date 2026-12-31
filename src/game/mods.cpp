@@ -32,11 +32,15 @@ const ModInfo kInfo[kCount] = {
     {"charm_table_fix", "Charm Table Fix",
      {"Every talisman can turn up,", "whatever table your save is on."},
      "A save is tied to one of 17\ncharm tables, and some of them\nhold only a few talismans. With\nthis on, each talisman comes\nfrom a random table, with the\ngame's own odds. Your save's own\ntable is kept.", false},
+    {"no_defense_bonus", "No Defense Bonus",
+     {"Takes away the 50 defense every", "hunter gets in this version."},
+     "The western release gives every\nhunter 50 extra defense, which\nmakes the early game easier.\nWith this on you only have what\nyour armor, skills and items\ngive, as in Japan's MH3G.", false},
 };
 
 std::atomic<bool> g_on[kCount] = {kInfo[0].default_on, kInfo[1].default_on, kInfo[2].default_on, kInfo[3].default_on,
-                                  kInfo[4].default_on, kInfo[5].default_on, kInfo[6].default_on, kInfo[7].default_on};
-static_assert(kCount == 8, "g_on: one default per mod");
+                                  kInfo[4].default_on, kInfo[5].default_on, kInfo[6].default_on, kInfo[7].default_on,
+                                  kInfo[8].default_on};
+static_assert(kCount == 9, "g_on: one default per mod");
 std::function<void(Mod, bool)> g_listener;
 
 }  // namespace

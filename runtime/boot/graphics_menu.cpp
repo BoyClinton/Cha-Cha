@@ -28,6 +28,8 @@ const std::vector<int> kFps = {0, 30, 60, 120, 144, 240, -1};
 const std::vector<std::string> kFpsNames = {"Monitor", "30", "60", "120", "144", "240", "Unlimited"};
 const std::vector<std::string> kDofModes = {"original", "off", "enhanced"};
 const std::vector<std::string> kDofNames = {"Original", "Off", "Enhanced"};
+const std::vector<std::string> kBloomModes = {"off", "original", "tri"};
+const std::vector<std::string> kBloomNames = {"Off", "Original", "Tri"};
 const std::vector<std::string> kOffOn = {"Off", "On"};
 const std::vector<std::string> kOrientations = {"auto", "landscape", "flipped"};
 const std::vector<std::string> kOrientationNames = {"Auto", "Landscape", "Flipped"};
@@ -45,7 +47,7 @@ enum Row {  // seven rows a page at most (settings_page.cpp)
     kAspectRatio,  // page 1 too; on Android the page is full (config.ini aspect_ratio works there)
 #endif
     kLook, kBloom, kDepthOfField, kAmbientOcclusion, kGlobalIllumination, kReflections, kVignette,  // page 2: the picture
-    kModernCamera, kCameraDistance,  // page 3: the camera (user 2026-11-10)
+    kModernCamera, kCameraFollow, kCameraDistance,  // page 3: the camera (user 2026-11-10)
     kRowCount,
     kModsFirst = kRowCount  // page 4: the mods (mods.h), one row each
 };
@@ -54,7 +56,7 @@ constexpr int kModCount = static_cast<int>(game::Mod::Count);
 int level(const std::string& s) { return s == "full" ? 2 : s == "lite" ? 1 : 0; }
 
 void apply_effects(const Settings& s) {
-    gfx::set_effects(s.look == "tri", s.ambient_occlusion, s.depth_of_field == "enhanced", s.vignette, level(s.global_illumination),
+    gfx::set_effects(s.look == "tri", s.bloom == "tri", s.ambient_occlusion, s.depth_of_field == "enhanced", s.vignette, level(s.global_illumination),
                      level(s.reflections));
 }
 
@@ -99,7 +101,7 @@ void apply_live_settings(gfx::Presenter& presenter, const Settings& s) {
     if (int w = 0, h = 0; s.display_mode == "windowed" && sscanf_s(s.window_size.c_str(), "%dx%d", &w, &h) == 2)
         presenter.set_window_size(w, h);
     game::set_aspect_mode(game::aspect_mode_from(s.aspect_ratio.c_str()));  // main.cpp's loop widens the picture
-    game::set_filters(s.bloom, s.depth_of_field != "off");
+    game::set_filters(s.bloom == "original", s.depth_of_field != "off");
     apply_effects(s);
 }
 
@@ -165,7 +167,8 @@ std::vector<game::SettingRow> GraphicsMenu::rows() {
 #endif
     r[kLook] = {"Look", "Original is the game as released. Tri\ngives the world the softer look of\nMonster Hunter Tri.",
                 {"Original", "Tri"}, s.look == "tri" ? 1 : 0};
-    r[kBloom] = {"Bloom", "The game's glow around bright light.", kOffOn, s.bloom ? 1 : 0};
+    r[kBloom] = {"Bloom", "Glow around bright light. Original: the\ngame's own. Tri: softer and less bright,\nmade to go with the Tri look.", kBloomNames,
+                 index_of(kBloomModes, s.bloom)};
     r[kDepthOfField] = {"Depth of Field", "Original: the game's own, in cutscenes.\nEnhanced also softens the distance\nwhile you play.",
                         kDofNames, index_of(kDofModes, s.depth_of_field)};
     r[kAmbientOcclusion] = {"Ambient Occlusion", "Soft shadows where surfaces meet.\nNot in the original game.", kOffOn,
@@ -175,8 +178,9 @@ std::vector<game::SettingRow> GraphicsMenu::rows() {
     r[kReflections] = {"Reflections", "Smooth surfaces mirror what is around\nthem when seen low. Lite is lighter on\nthe GPU. Not in the original game.",
                        kLevelNames, index_of(kLevels, s.reflections)};
     r[kVignette] = {"Vignette", "Gently darker screen corners.\nNot in the original game.", kOffOn, s.vignette ? 1 : 0};
-    r[kModernCamera] = {"Modern Camera", "On quests the camera orbits freely: the\nmouse moves it directly, the stick turns\nand tilts at once, and it drifts back\nbehind you as you run. L works as before.",
+    r[kModernCamera] = {"Modern Camera", "On quests the camera orbits freely: the\nmouse moves it directly, and the stick\nturns and tilts at once. L works as\nbefore.",
                         kOffOn, s.modern_camera ? 1 : 0};
+    r[kCameraFollow] = {"Camera Follow", "With the Modern Camera: On drifts back\nbehind you as you run, Off stays where\nyou point it.", kOffOn, s.camera_follow ? 1 : 0};
     std::vector<std::string> distances;
     for (int d : kDistances) distances.push_back(d == 100 ? "Default" : std::to_string(d) + "%");
     r[kCameraDistance] = {"Camera Distance", "How far the camera sits from your hunter\nout in the field: further back keeps big\nmonsters on screen. Towns keep their own.",
@@ -213,7 +217,7 @@ void GraphicsMenu::change(int row, int value) {
         case kAspectRatio: s.aspect_ratio = at(kAspects); break;
 #endif
         case kLook: s.look = value ? "tri" : "original"; break;
-        case kBloom: s.bloom = value != 0; break;
+        case kBloom: s.bloom = at(kBloomModes); break;
         case kDepthOfField: s.depth_of_field = at(kDofModes); break;
         case kAmbientOcclusion: s.ambient_occlusion = value != 0; break;
         case kGlobalIllumination: s.global_illumination = at(kLevels); break;
@@ -222,6 +226,10 @@ void GraphicsMenu::change(int row, int value) {
         case kModernCamera:
             s.modern_camera = value != 0;
             game::set_modern_camera(s.modern_camera);
+            break;
+        case kCameraFollow:
+            s.camera_follow = value != 0;
+            game::set_camera_follow(s.camera_follow);
             break;
         case kCameraDistance:
             s.camera_distance = at(kDistances);
@@ -246,7 +254,7 @@ void GraphicsMenu::apply_pending() {
     if (on_saved_) on_saved_(s);
     if (presenter_) apply_live_settings(*presenter_, s);
     else {
-        game::set_filters(s.bloom, s.depth_of_field != "off");
+        game::set_filters(s.bloom == "original", s.depth_of_field != "off");
         apply_effects(s);
     }
 }
