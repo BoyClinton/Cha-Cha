@@ -21,6 +21,11 @@ The data folder is the app's own folder on shared storage, `Android/data/io.gith
 `log.txt` (stdout + stderr) and the player's dump in a `game` folder (a `.wua` or the code / content / meta folders,
 found by the same rule as next to the PC exe). From a PC over USB the folder is visible as
 `Internal storage/Android/data/io.github.boyclinton.chacha/files`; Android 11+ hides it from on-device file managers.
+**Another game folder** (issue #23): without a game there, Cha-Cha offers **Choose folder**, the system's folder picker
+(`ChaChaActivity.java`, `runtime/boot/game_folder.cpp`). The game reads its files by path, so Android asks for "All files
+access" first (the storage permission on Android 10). The choice is kept as `game=` in `config.ini`; saves and settings
+stay in the app's folder. Folders on the shared storage and SD cards work, cloud folders don't. Not yet run on a device.
+
 `bonus/`, `custom/`, `mods/`, `texture_replacements/` work as on PC.
 
 ## Controls
