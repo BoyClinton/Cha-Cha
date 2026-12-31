@@ -95,6 +95,7 @@ not an emulator, and there is no emulator code in it.
 | **Instant Carve** | One carving motion takes every carve a monster has left, on land and under water; each carve still rolls its own reward. | Off |
 | **Auto Delivery** | Delivery goals are handed in as soon as your pouch holds enough (eggs and other carried items still go to camp). | Off |
 | **Key Quest Markers** | A star on key and urgent quests: gold while you still need them, grey once cleared. | Off |
+| **Charm Table Fix** | Each talisman can come from any of the 17 charm tables, with the game's own odds, so a save on a "cursed" table no longer misses out. | Off |
 
 Switch them in the main menu's **DLC → Mods** or in the in-game menu's **CFG → Mods**, also on a quest.
 
@@ -138,7 +139,7 @@ You don't have to go back to the title screen to change anything:
 | **Display Settings** | Display Mode (windowed, borderless, fullscreen), Window Size, Internal Resolution, Scaling (smooth or sharp), Frame Rate Limit, VSync, Aspect Ratio (16:9, 21:9, 32:9 or the window's; PC) |
 | **Graphics Settings** | Look (Original or Tri), Bloom, Depth of Field, Ambient Occlusion, Global Illumination, Reflections, Vignette |
 | **Camera Settings** | Modern Camera (on / off), Camera Distance (the game's own up to 200 %) |
-| **Mods** | Quest Scaling, Auto Carve, Texture Packs, Instant Gathering, Instant Carve, Auto Delivery, Key Quest Markers |
+| **Mods** | Quest Scaling, Auto Carve, Texture Packs, Instant Gathering, Instant Carve, Auto Delivery, Key Quest Markers, Charm Table Fix |
 
 Left / right (or a click on a value) changes it, and it is saved at once; most changes show straight away, while
 Internal Resolution, Frame Rate Limit and VSync apply the next time you start. **B** goes back. Display and Graphics

@@ -29,11 +29,14 @@ const ModInfo kInfo[kCount] = {
     {"key_quest_markers", "Key Quest Markers",
      {"A star on key and urgent quests,", "coloured by what you still need."},
      "In the village and Port Tanzia\nquest lists, key quests get a\ngold star and urgent quests a\nred one while you still need\nthem to progress; cleared ones\nturn grey. Quests that are one\nchoice of several get no star.", false},
+    {"charm_table_fix", "Charm Table Fix",
+     {"Every talisman can turn up,", "whatever table your save is on."},
+     "A save is tied to one of 17\ncharm tables, and some of them\nhold only a few talismans. With\nthis on, each talisman comes\nfrom a random table, with the\ngame's own odds. Your save's own\ntable is kept.", false},
 };
 
 std::atomic<bool> g_on[kCount] = {kInfo[0].default_on, kInfo[1].default_on, kInfo[2].default_on, kInfo[3].default_on,
-                                  kInfo[4].default_on, kInfo[5].default_on, kInfo[6].default_on};
-static_assert(kCount == 7, "g_on: one default per mod");
+                                  kInfo[4].default_on, kInfo[5].default_on, kInfo[6].default_on, kInfo[7].default_on};
+static_assert(kCount == 8, "g_on: one default per mod");
 std::function<void(Mod, bool)> g_listener;
 
 }  // namespace

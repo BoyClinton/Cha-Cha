@@ -79,6 +79,10 @@ Every mod is also in the pause menu's CFG tab > Mods (On / Off), on quests too: 
   and urgent quests a red-orange one, with the game's own highlight frame around the row in gold (75 %), while you
   still need them to progress; once cleared, star and frame turn grey. Key and urgent quests are the ones the game's
   own unlock checks wait for; quests that are only one choice of several get nothing. Code: `src/game/quest_markers.cpp`.
+- **Charm Table Fix** (off by default; issue #42): a save is tied to one of the game's 17 charm tables for good, and
+  five of them hold only a few talismans. With this on, each talisman is rolled as if from a random table, with the
+  game's own odds. The save's own table is kept and moves on as it would have, so switching the mod off later goes
+  back to it. Code: `src/game/charm_table.cpp`.
 - **Texture Dump** is not a row but the list's button bar, **X Texture Dump** (Y or a click on it does the same).
   Say Yes, and the game's download screen shows the dump of every texture of the game going (its bar and sounds);
   Cancel download (B or a click) stops it. Files go to `<data>/texture_dump` as

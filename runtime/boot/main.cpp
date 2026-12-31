@@ -22,6 +22,7 @@
 #include "windpress.h"
 #include "grab_escape.h"
 #include "hammer_spin.h"
+#include "charm_table.h"
 #include "movie_skip.h"
 #include "widescreen.h"
 #include "lance_charge.h"
@@ -574,6 +575,7 @@ int main(int argc, char** argv) {
     game::register_play_log(play_watch);
     game::register_text_trace();  // MH3U_TRACE_TEXT: who asks for which text
     game::register_movie_skip([] { return input::take_pressed(input::kPlus); });  // + skips a cutscene movie
+    game::register_charm_table();  // Charm Table Fix (a mod): talismans from any charm table
     game::register_monster_hp();  // Quest Scaling (a mod): monster HP for the hunters on a Port Tanzia quest
     game::register_dlc_menu([] { dlc_content.save_mods(); }, [] { g_texture_dump.cancel(); });  // main menu > DLC: Official / Quests / Mods
     g_graphics = std::make_unique<boot::GraphicsMenu>(paths, headless ? nullptr : &presenter, settings, [](const boot::Settings&) {});
