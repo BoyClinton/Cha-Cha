@@ -3329,8 +3329,9 @@ bool VkRenderer::init_post(std::string* error) {
     // (vertex, squeezed where w != 1), text / icons / minimap / item bar (geometry, squeezed where w == 1 and |x| != 1).
     // MH3U_HUD_SHADERS="vs:<key>:<mode>,gs:<key>:<mode>,..." adds to (mode 0 removes from) the list.
     for (const HudShader& h : kHudShaders) hud_shaders_[{h.stage, h.key}] = h.mode;
-    if (_dupenv_s(&env, &len, "MH3U_HUD_SHADERS") == 0 && env) {
-        std::stringstream ss(env);
+    char* hud = nullptr;
+    if (_dupenv_s(&hud, &len, "MH3U_HUD_SHADERS") == 0 && hud) {
+        std::stringstream ss(hud);
         for (std::string item; std::getline(ss, item, ',');) {
             char st[4] = {};
             unsigned long long key = 0;
@@ -3341,7 +3342,7 @@ bool VkRenderer::init_post(std::string* error) {
             else hud_shaders_.erase({stage, key});
         }
     }
-    std::free(env);
+    std::free(hud);
     want_look_ = look_ != 0;
     want_vignette_ = env_float("MH3U_VIGNETTE", 0) != 0;
     want_ao_ = env_float("MH3U_AO", 0) != 0;
