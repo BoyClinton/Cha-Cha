@@ -752,6 +752,7 @@ private:
                          uint32_t rw, uint32_t rh, uint32_t index_count, uint32_t vertex_count, uint32_t instances);
     // Tri: glow radius (px at 1080p), haze strength / start / per unit (near-plane units), glow strength (MH3U_TRI_*)
     float tri_glow_radius_ = 18.0f, tri_haze_ = 0.30f, tri_haze_start_ = 3000.0f, tri_haze_k_ = 1.0f / 25000.0f, tri_glow_ = 0.16f;
+    float tri_glow_from_ = 0.62f, tri_glow_full_ = 0.95f;  // of the scene before the game's tone pass, which is darker than the picture
     // AO radius in near-plane units (MH3U's near plane is small: the hunter is ~1500 away in a village shot)
     float ao_radius_ = 200.0f, ao_strength_ = 1.4f;
     // px at 1080p; z / focus - 1. The focus is the hunter in the field, so the blur starts well behind them (from 4x
@@ -3078,16 +3079,16 @@ void main() {
 // colour, milky lifted shadows, a soft wide glow, and grey-blue haze growing with distance (atmospheric perspective). The first version graded the whole TV image instead (HUD included) with a ring-shaped
 // glow, less saturation and lifted grey shadows: washed out with ghosted edges ("ugly", user 2026-10-28).
 // p.a = (glow radius px, haze strength, haze start, haze per unit), p.b = (glow strength: the Tri
-// bloom, 0 off; 1 with the Tri look, 0 with the Tri bloom alone; -, -). The Tri bloom takes the place of the game's own
+// bloom, 0 off; 1 with the Tri look, 0 with the Tri bloom alone; brightness where the glow begins and is full). The Tri bloom takes the place of the game's own
 // (filters.cpp skips that): both together were too bright (issue #35).
 const char* kTriSceneFs = R"(
 layout(set = 0, binding = 0) uniform sampler2D src;
 layout(set = 0, binding = 1) uniform sampler2D depth;
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-vec3 bright(vec2 t) {  // soft threshold: what is above 0.62 glows, fading in
+vec3 bright(vec2 t) {  // soft threshold: glows from p.b.z, fully at p.b.w
     vec3 c = texture(src, t).rgb;
     float l = luma(c);
-    return c * smoothstep(0.62, 0.95, l);
+    return c * smoothstep(p.b.z, p.b.w, l);
 }
 void main() {
     ivec2 ds = textureSize(depth, 0);
@@ -3384,6 +3385,7 @@ bool VkRenderer::init_post(std::string* error) {
     }
     std::free(hud);
     want_look_ = look_ != 0;
+    want_glow_ = env_float("MH3U_TRI_BLOOM", 0) != 0;
     want_vignette_ = env_float("MH3U_VIGNETTE", 0) != 0;
     want_ao_ = env_float("MH3U_AO", 0) != 0;
     want_dof_ = env_float("MH3U_DOF", 0) != 0;
@@ -3405,6 +3407,8 @@ bool VkRenderer::init_post(std::string* error) {
     water_debug_ = env_float("MH3U_WATER_DEBUG", 0.0f);  // 1: the water mask in red instead of reflections
     tri_glow_radius_ = env_float("MH3U_TRI_GLOW_RADIUS", tri_glow_radius_);
     tri_glow_ = env_float("MH3U_TRI_GLOW", tri_glow_);
+    tri_glow_from_ = env_float("MH3U_TRI_GLOW_FROM", tri_glow_from_);
+    tri_glow_full_ = std::max(env_float("MH3U_TRI_GLOW_FULL", tri_glow_full_), tri_glow_from_ + 0.01f);
     tri_haze_ = env_float("MH3U_TRI_HAZE", tri_haze_);
     tri_haze_start_ = env_float("MH3U_TRI_HAZE_START", tri_haze_start_);
     // every pass is built (they are small), so the launcher can switch them while the game runs
@@ -3554,7 +3558,7 @@ void VkRenderer::scene_effects(Image& color, Image& depth) {
     if (tri_ || glow_) {
         Image* src = snapshot(color);
         const float pt[8] = {tri_glow_radius_ * static_cast<float>(color.height) / 1080.0f, tri_haze_, tri_haze_start_, tri_haze_k_,
-                             glow_ ? tri_glow_ : 0.0f, tri_ ? 1.0f : 0.0f};
+                             glow_ ? tri_glow_ : 0.0f, tri_ ? 1.0f : 0.0f, tri_glow_from_, tri_glow_full_};
         fx_pass(fx_pipeline(tri_fs_, color.format, FxBlend::None), color, {src, &depth}, pt);
     }
     if (dof_) {

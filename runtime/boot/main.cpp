@@ -273,7 +273,7 @@ void settings_env(const boot::Settings& s, bool headless) {
         static bool first = true;
         if (first) {
             first = false;
-            for (const char* n : {"MH3U_FPS", "MH3U_VSYNC", "MH3U_LOOK", "MH3U_AO", "MH3U_GI", "MH3U_SSR", "MH3U_DOF", "MH3U_RENDER_SCALE", "MH3U_VIGNETTE",
+            for (const char* n : {"MH3U_FPS", "MH3U_VSYNC", "MH3U_LOOK", "MH3U_TRI_BLOOM", "MH3U_AO", "MH3U_GI", "MH3U_SSR", "MH3U_DOF", "MH3U_RENDER_SCALE", "MH3U_VIGNETTE",
                                   "MH3U_TEXTURE_PACKS"}) {
                 char* v = nullptr;
                 size_t len = 0;
@@ -288,6 +288,7 @@ void settings_env(const boot::Settings& s, bool headless) {
         set("MH3U_VSYNC", s.vsync ? "1" : "0");
     }
     set("MH3U_LOOK", s.look);
+    set("MH3U_TRI_BLOOM", s.bloom == "tri" ? "1" : "0");
     set("MH3U_AO", s.ambient_occlusion ? "1" : "0");
     set("MH3U_GI", s.global_illumination);
     set("MH3U_SSR", s.reflections);
