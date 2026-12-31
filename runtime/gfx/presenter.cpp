@@ -62,7 +62,7 @@ struct Presenter::Impl {
     // every pump made the main thread contend with present() on the guest thread)
     std::atomic<bool> suspended{false};
     std::atomic<bool> surface_lost{false};
-    std::atomic<bool> want_resume{false};  // back in the foreground, surface not made yet
+    std::atomic<bool> want_resume{false};  // in the foreground, surface not made yet
     void suspend();
     bool resume();
     // present_image: host staging buffer -> source image -> scaled blit into the swapchain image
@@ -168,18 +168,20 @@ void Presenter::set_window_size(int width, int height) {
 
 // Both hold the lock (m) and run on the main thread.
 void Presenter::Impl::suspend() {
+    surface_lost = false;  // it goes away here; left set, pump_events would remake it while still in the background
     if (suspended) return;
     suspended = true;
     if (device) vkDeviceWaitIdle(device);
     destroy_swapchain();
     if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
     surface = VK_NULL_HANDLE;
-    std::printf("presenter: suspended (app in the background)\n");
+    std::printf("presenter: suspended\n");
 }
 
 bool Presenter::Impl::resume() {
     if (surface_lost && !suspended) {  // lost without a background event: start over as if suspended
         suspend();
+        want_resume = true;  // retried until it works or the app goes to the background
     }
     if (!suspended) return true;
     if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &surface)) {
@@ -188,7 +190,6 @@ bool Presenter::Impl::resume() {
         return false;
     }
     suspended = false;
-    surface_lost = false;
     want_resume = false;
     needs_recreate = true;  // the swapchain, on the next present
     std::printf("presenter: resumed\n");
