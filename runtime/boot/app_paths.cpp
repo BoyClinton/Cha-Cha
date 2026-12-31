@@ -135,6 +135,9 @@ Settings load_settings(const AppPaths& p) {
         else if (k == "fps_limit") s.fps_limit = v == "unlimited" ? -1 : std::max(0, std::atoi(v.c_str()));
         else if (k == "vsync") s.vsync = on;
         else if (k == "orientation") s.orientation = v == "landscape" || v == "flipped" ? v : "auto";
+        else if (k == "online") s.online = on;
+        else if (k == "online_lan") s.online_lan = on;
+        else if (k == "online_host") s.online_host = v;
         else if (k == "modern_camera") s.modern_camera = on;
         else if (k == "camera_distance") s.camera_distance = std::clamp(std::atoi(v.c_str()), 50, 300);
     }
@@ -165,6 +168,9 @@ bool save_settings(const AppPaths& p, const Settings& s) {
       << "fps_limit=" << (s.fps_limit < 0 ? std::string("unlimited") : std::to_string(s.fps_limit)) << '\n'
       << "vsync=" << (s.vsync ? 1 : 0) << '\n'
       << "orientation=" << s.orientation << '\n'
+      << "online=" << (s.online ? 1 : 0) << '\n'
+      << "online_lan=" << (s.online_lan ? 1 : 0) << '\n'
+      << "online_host=" << s.online_host << '\n'
       << "modern_camera=" << (s.modern_camera ? 1 : 0) << '\n'
       << "camera_distance=" << s.camera_distance << '\n';
     return static_cast<bool>(f);

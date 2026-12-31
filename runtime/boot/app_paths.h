@@ -52,6 +52,10 @@ struct Settings {
     // Android: which way up the landscape picture is. "auto" (either landscape, by the sensor), "landscape" or
     // "flipped" (the other landscape, 180 degrees round). Nothing on PC.
     std::string orientation = "auto";
+    // Online play, experimental and off (docs/online-security.md): no socket is opened without online=1. online_lan: use the
+    // network, not only this PC; online_host: an IPv4 address that Join also asks.
+    bool online = false, online_lan = false;
+    std::string online_host;
     // CFG > Camera Settings (user 2026-11-10): the Modern Camera (src/game/modern_camera.cpp) and the quest camera's
     // distance from the hunter in percent of the game's own (issue #17)
     bool modern_camera = false;

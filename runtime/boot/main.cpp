@@ -22,6 +22,7 @@
 #include "windpress.h"
 #include "grab_escape.h"
 #include "hammer_spin.h"
+#include "net_backend.h"
 #include "lance_charge.h"
 #include "frame_limit.h"
 #include "monster_hp.h"
@@ -583,6 +584,14 @@ int main(int argc, char** argv) {
                                   &input::set_text, &input::finish_text, &input::set_soft_keyboard, &input::last_buttons});
     game::register_menu_mouse({&input::set_menu_open, &input::pointer_position, &input::take_clicks, &input::tap});  // menus: mouse = pointer
     game::set_frame_capture(&gfx::dump_next_frame);
+    if (settings.online) {  // experimental, config.ini only (docs/online-security.md)
+        std::printf("online: experimental and not safe on a network you do not control (docs/online-security.md)\n");
+        std::vector<std::string> fp_imports;
+        for (const auto& im : img->imports)
+            if (!im.data && im.rpl.rfind("nn_fp", 0) == 0) fp_imports.push_back(im.name);
+        game::register_net_backend(mem.base(), fp_imports);
+        game::net_configure(settings.online_lan, settings.online_host);
+    }
     os::register_coreinit_misc(r);
     os::register_h264(r);
     // Static initialisers exported by system libraries (e.g. nn_uds.__sti___11_uds_Api_cpp_...) are called from the
@@ -636,6 +645,7 @@ int main(int argc, char** argv) {
         input::init(paths.data, false);
     }
     gfx::register_gx2(r);
+    if (settings.online) game::register_net_backend_tick();
     audio::register_ax(r, !headless);
 
     std::atomic<bool> guest_done{false}, pipelines_ready{false};
