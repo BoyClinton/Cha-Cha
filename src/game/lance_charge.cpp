@@ -12,9 +12,11 @@
 // and 4.8 s of run at 30, 239 / s and 2.3 s at 60; with this, 119 / s and 4.8 s at both, the run's speed unchanged.
 // The original runs; when it was called in a draining phase, the stamina it took is scaled by the hunter's frame time
 // (cUnit+0x1C in 1/60 s, x 0.5: 1.0 at 30 FPS), as windpress.cpp scales its push, so 30 FPS stays exactly the original
-// and the one-time cost to start is never scaled.
+// and the one-time cost to start is never scaled. A step that empties the stamina (and ends the charge) stays at the
+// game's 0, and below 30 FPS the longer step stops at 0.
 #include "lance_charge.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 
@@ -28,10 +30,10 @@ constexpr uint32_t kStamina = 0x648;  // pad block: stamina now (f32; +0x64C its
 // the stamina taken since `before`, scaled by the hunter's frame time
 void scale_drain(uint8_t* base, uint32_t player, uint32_t pad, float before) {
     const float after = ppc::ldf32(base, pad + kStamina);
-    if (!(after < before)) return;
+    if (!(after < before) || after <= 0) return;
     const float t = ppc::ldf32(base, player + 0x1C) * 0.5f;
     if (!std::isfinite(t) || t <= 0 || t > 50 || std::fabs(t - 1.0f) < 1e-4f) return;
-    ppc::st32(base, pad + kStamina, std::bit_cast<uint32_t>(before + (after - before) * t));
+    ppc::st32(base, pad + kStamina, std::bit_cast<uint32_t>(std::max(0.0f, before + (after - before) * t)));
 }
 
 PPC_FUNC(lance_charge) {
