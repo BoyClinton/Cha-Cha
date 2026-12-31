@@ -636,6 +636,7 @@ private:
     }
     Image* target(const GuestSurface& s, bool depth, bool upload);
     Image* texture(const TextureBinding& t, uint32_t sampler_type);
+    Image* sampled_target(const GuestSurface& s);
     // linear (optional): also returns layer 0 of every level untiled (texture dumps)
     void upload_surface(Image& img, const GuestSurface& s, const FormatDesc& fd, uint32_t layers, std::vector<LinearLevel>* linear = nullptr);
     Image* depth_alias(Image& color);
@@ -1515,13 +1516,32 @@ void VkRenderer::replace_texture(Image& img, const GuestSurface& s, const Format
     ++n_replaced_;
 }
 
+// The render target a texture binding reads, or null when it reads guest memory. The game frees the memory of old
+// targets (such as its picture of the screen at the end of a quest) and loads textures there, so the address alone
+// does not make it one: issue #25 had the old picture in the sky and on the save screen.
+Image* VkRenderer::sampled_target(const GuestSurface& s) {
+    auto it = targets_.find(s.image);
+    if (it == targets_.end()) return nullptr;
+    const bool block = color_format(s.format).block;  // compressed: never rendered to
+    const auto fits = [&](const Image& t) { return !block && t.surf.width == s.width && t.surf.height == s.height; };
+    if (fits(*it->second)) return it->second.get();
+    if (auto sp = spare_targets_.find(s.image); sp != spare_targets_.end())  // the other view of shared memory
+        for (auto t = sp->second.rbegin(); t != sp->second.rend(); ++t)
+            if (fits(**t)) return t->get();
+    const GuestSurface& old = it->second->surf;
+    char w[160];
+    std::snprintf(w, sizeof w, "texture %ux%u format 0x%03X replaces an old render target %ux%u format 0x%03X", s.width,
+                  s.height, s.format, old.width, old.height, old.format);
+    warn(w);
+    return nullptr;
+}
+
 Image* VkRenderer::texture(const TextureBinding& t, uint32_t sampler_type) {
     const GuestSurface& s = t.surf;
     if (!s.image || !s.width) return nullptr;
     // render-to-texture: sample the cached target
-    auto rt = targets_.find(s.image);
-    if (rt != targets_.end() && sampler_type != 0 && sampler_type != 4) {
-        Image& img = *rt->second;
+    if (Image* target = sampler_type != 0 && sampler_type != 4 ? sampled_target(s) : nullptr) {
+        Image& img = *target;
         if (sampler_type == 6) return img.aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? &img : depth_alias(img);
         return &img;
     }
