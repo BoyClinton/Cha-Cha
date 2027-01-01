@@ -39,6 +39,8 @@ Both are off by default. Switch them in the main menu's **DLC → Mods** or the 
 - **Going to the background and back** no longer freezes the picture (#38).
 - **Choose folder (#23).** If Cha-Cha finds no game, you can pick the folder it is in. Android asks for "All files
   access", because the game reads its files directly. This has not been tried on a device yet: please report how it goes.
+- **This APK is the first one built on Linux, and it has not been run on a device yet.** If it doesn't start for you,
+  please open an issue with your `log.txt`.
 
 ## Texture packs
 
