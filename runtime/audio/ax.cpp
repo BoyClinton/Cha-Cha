@@ -5,7 +5,7 @@
 //
 // Per voice and frame (96 samples at the 32 kHz renderer rate): decode (DSP ADPCM / PCM16 BE / PCM8) through linear
 // sample-rate conversion (16.16 ratio), envelope (VE volume + per-sample delta, 1.15), one-pole low-pass, then the TV
-// device mix (6 channels x 4 buses, {u16 vol 1.15, s16 delta}; GamePad-only voices use their DRC L/R mix); only
+// device mix (6 channels x 4 buses, {u16 vol 1.15, s16 delta}; GamePad-only voices are not heard); only
 // bus 0 (main) is mixed – AUX buses feed effects,
 // which are not run. After mixing, the game's frame callback runs on its own guest stack.
 //
@@ -73,7 +73,7 @@ struct Voice {
     bool lpf = false;
     float lpf_a0 = 1, lpf_b0 = 0, lpf_y = 0;
     Mix tv[kTvChannels][kBuses];
-    Mix drc[2];  // GamePad (DRC 0) main bus L/R: played on the TV output when the voice has no TV mix
+    Mix drc[2];  // GamePad (DRC 0) main bus L/R: only logged (MH3U_AX_LOG), never heard
     float peak = 0;   // MH3U_AX_LOG: loudest output sample since it started
     uint32_t frames = 0;
 };
@@ -156,15 +156,9 @@ float next_sample(Voice& v, const uint8_t* base) {
     return out;
 }
 
-bool has_tv_mix(const Voice& v) {
-    for (int c = 0; c < kTvChannels; ++c)
-        if (v.tv[c][0].vol != 0 || v.tv[c][0].delta != 0) return true;
-    return false;
-}
-
 // One frame of a voice: decode + SRC + envelope + low-pass, then mixed into the TV main bus. A voice with only a
-// GamePad mix plays through its DRC L/R volumes when play_drc is set.
-void mix_voice(Voice& v, const uint8_t* base, float (&tv)[kTvChannels][kFrame], bool play_drc) {
+// GamePad mix advances in time but is not heard.
+void mix_voice(Voice& v, const uint8_t* base, float (&tv)[kTvChannels][kFrame]) {
     float buf[kFrame];
     for (int i = 0; i < kFrame; ++i) {
         if (!v.src) {
@@ -189,10 +183,8 @@ void mix_voice(Voice& v, const uint8_t* base, float (&tv)[kTvChannels][kFrame], 
     }
     if (v.lpf)
         for (int i = 0; i < kFrame; ++i) buf[i] = v.lpf_y = v.lpf_a0 * buf[i] - v.lpf_b0 * v.lpf_y;
-    const bool tv_mix = has_tv_mix(v);
     for (int c = 0; c < kTvChannels; ++c) {
-        if (!tv_mix && (c >= 2 || !play_drc)) break;
-        Mix& m = c < 2 && !tv_mix ? v.drc[c] : v.tv[c][0];
+        Mix& m = v.tv[c][0];
         if (m.vol == 0 && m.delta == 0) continue;
         for (int i = 0; i < kFrame; ++i) {
             m.vol += m.delta;
@@ -244,17 +236,14 @@ uint32_t produce_frame(uint8_t* base) {
     uint32_t cb;
     {
         std::lock_guard g(g_m);
-        // The game plays its sounds twice, to the TV and to the GamePad speaker (same sample, the GamePad copy
-        // louder: menu sounds 0.17 TV / 0.38 DRC). GamePad-only voices are heard on the TV output only when no TV
-        // voice plays the same sample, or every such sound would come out about three times too loud.
-        uint32_t tv_data[kVoices];
-        int tv_count = 0;
-        for (const Voice& v : g_voice)
-            if (v.acquired && v.playing && has_tv_mix(v)) tv_data[tv_count++] = v.data;
+        // The game plays its sounds twice, to the TV and to the GamePad speaker, the GamePad copy louder (menu
+        // sounds 0.17 TV / 0.38 DRC). There is no GamePad speaker here, so its voices are never heard. They used to
+        // play when no TV voice had the same sample address, but movies and the title music use a buffer for each
+        // copy and were heard twice, the movies about 12 dB too loud (0.2.2).
         for (int i = 0; i < kVoices; ++i) {
             Voice& v = g_voice[i];
             if (!v.acquired || !v.playing) continue;
-            mix_voice(v, base, tv, std::find(tv_data, tv_data + tv_count, v.data) == tv_data + tv_count);
+            mix_voice(v, base, tv);
             if (!v.playing) log_voice(i, "ended");
             mirror(base, i);
         }

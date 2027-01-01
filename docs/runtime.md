@@ -115,8 +115,9 @@ Every 3 ms AX frame (96 samples at 32 kHz) each playing voice is decoded (DSP AD
 and loop context; PCM16 big-endian; PCM8) through linear sample-rate conversion (16.16 ratio), scaled by its VE
 envelope (volume + per-sample delta), low-passed if enabled, and mixed into the TV main bus by its device mix
 (`AXSetVoiceDeviceMix`: 6 channels L R SL SR C LFE x 4 buses of {u16 volume 1.15, s16 delta}); the game sends each
-voice to a single channel. The game plays its sounds twice, to the TV and to the GamePad speaker (same sample, the GamePad copy louder); a voice
-with only a GamePad (DRC 0) mix plays through its DRC L/R volumes only while no TV voice plays the same sample. The
+voice to a single channel. The game plays its sounds twice, to the TV and to the GamePad speaker (the GamePad copy louder). There is
+no GamePad speaker here, so a voice with only a GamePad (DRC 0) mix is never heard; up to 0.2.2 it was while no TV voice
+played the same sample address, which doubled the movies and the title music (they use a buffer for each copy). The
 bus is downmixed to stereo (C and surrounds at -3 dB, LFE dropped) and queued on an SDL3 audio stream; frames are
 produced whenever fewer than ~40 ms are queued, so AX time follows the audio clock. State and offsets are mirrored
 into the guest structs, then the game's frame callback runs on its own guest stack.

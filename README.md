@@ -42,7 +42,7 @@ not an emulator, and there is no emulator code in it.
 > [!TIP]
 > **New in 0.2.2:** widescreen, the GamePad's touch screen with the mouse, an Exit Game button, a camera that stays
 > where you point it, a Tri bloom, and two new mods.
-> [Release notes](../../releases/tag/v0.2.2).
+> [Release notes](../../releases/tag/v0.2.2), and the [0.2.2hf](../../releases/tag/v0.2.2hf) audio hotfix.
 
 ## What's new compared to the original
 
