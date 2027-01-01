@@ -3123,7 +3123,7 @@ void main() {
         c = clamp(c, 0.0, 1.0) * 0.975 + 0.016;
     }
     // less of it where the picture is bright already, or the sky over the sea bleaches (issue #35)
-    c += glow * vec3(1.0, 0.97, 0.90) * p.b.x * (1.0 - clamp(c, 0.0, 1.0));
+    c += glow * vec3(1.0, 0.97, 0.90) * p.b.x * (1.0 - smoothstep(0.0, 0.45, luma(c)));
     frag = vec4(clamp(c, 0.0, 1.0), c4.a);
 }
 )";
