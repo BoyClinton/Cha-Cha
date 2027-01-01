@@ -39,6 +39,8 @@ Both are off by default. Switch them in the main menu's **DLC → Mods** or the 
 - **Going to the background and back** no longer freezes the picture (#38).
 - **Choose folder (#23).** If Cha-Cha finds no game, you can pick the folder it is in. Android asks for "All files
   access", because the game reads its files directly. This has not been tried on a device yet: please report how it goes.
+- **This APK is the first one built on Linux, and it has not been run on a device yet.** If it doesn't start for you,
+  please open an issue with your `log.txt`.
 
 ## Texture packs
 
@@ -50,6 +52,13 @@ Both are off by default. Switch them in the main menu's **DLC → Mods** or the 
 
 Replace the program files and keep your data folder (`%APPDATA%\Cha-Cha`, `~/.local/share/Cha-Cha`, or `data\` of a
 portable install). Saves, settings and mods carry over. Online play is not in this release.
+
+> [!WARNING]
+> **Android: 0.2.2 can't install over 0.2.0 or 0.2.1.** It is signed with a new key, because the old one was lost. You
+> have to uninstall the old version first, and **that deletes your saves, settings and game files**. Before you
+> uninstall, connect the device to a computer and copy this folder to it:
+> `Internal storage/Android/data/io.github.boyclinton.chacha/files`. Then install 0.2.2, start it once, and copy the
+> folder back. Later versions will install over this one.
 
 ## Thanks
 
