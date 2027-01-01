@@ -117,7 +117,7 @@ void TextureDump::run(const fs::OverlayFs& vfs) {
             switch (format) {
                 case 0x03: block = 1, bpe = 4, dxgi = 28; break;  // RGBA8
                 case 0x0B: block = 4, bpe = 8, dxgi = 71; break;  // BC1
-                case 0x0C: block = 4, bpe = 16, dxgi = 77; break;  // BC3
+                case 0x0C: block = 4, bpe = 16, dxgi = 74; break;  // BC2
                 default: continue;
             }
             if (faces != 1 || !w || !h) continue;
