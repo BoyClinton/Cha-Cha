@@ -19,7 +19,8 @@
 // before the menu reads them (menu_mouse's field menu hook); left / right out of it walk the game's tab to the
 // neighbour with right presses (the game's tabs wrap). Its rows, Display Settings and Graphics Settings, open the
 // game's Options screen (walked to: Info, its Options row, A) with Cha-Cha's settings shown in it - one page of
-// the Graphics Settings page each - and its input ours too; B leaves it back to the CFG tab.
+// the Graphics Settings page each - and its input ours too; B leaves it back to the CFG tab. A set with more rows than
+// the screen's seven (the mods) scrolls with its cursor, and its title counts the rows.
 #include "field_gfx.h"
 
 #include <algorithm>
@@ -66,19 +67,25 @@ constexpr TabRow kTabRows[] = {
     {"Graphics Settings", "How the game looks: Tri's look, bloom,\r\ndepth of field, lighting and reflections."},
     {"Camera Settings", "The quest camera: the Modern Camera and\r\nhow far back the camera sits."},
     {"Mods", "Cha-Cha's mods: gathering, delivery, quest\r\nmarkers, scaling, textures: on or off."},
+    {"Exit Game", "Closes Cha-Cha. Save first: what you did\r\nsince your last save is lost."},
 };
-constexpr int kTabRowCount = 4;
+constexpr int kTabRowCount = 5, kExitRow = 4;  // the last row is no set: chosen twice, it closes the program
+constexpr const char *kExitSure = "Exit Now?", *kExitSureHelp = "Choose it again to close Cha-Cha. What you\r\ndid since your last save is lost.";
 
 SettingsPage g_page;
 std::vector<SettingRow> g_rows;  // the whole page; a set is one of its pages
 bool g_gfx = false;              // the CFG tab is open
 int g_tab_row = 0;               // its cursor
+bool g_exit_sure = false;        // Exit Game was chosen once
+void (*g_exit)() = nullptr;      // closes the program
 int g_walk = -1;                 // the game's tab to reach (leaving CFG), by right presses
 // the Options screen with our settings
 int g_open = -1;         // a set being opened (walking to Info's Options)
 int g_open_frames = 0;   // frames spent opening (given up after a while)
 int g_set = -1;          // the set shown in the Options screen (-1: the game's own Options)
 int g_cur = 0;           // its cursor (row of the set)
+int g_top = 0;           // its first row on the screen
+constexpr int kOptRows = 7;  // the screen's row slots
 bool g_edit = false;     // a value being changed
 HoverWalk g_tab_walk, g_opt_walk;  // the pointer's hover on the tab's rows / the settings screen's rows
 
@@ -114,8 +121,10 @@ int set_first(int set) {
 int set_size(int set) {
     const int end = set + 1 < static_cast<int>(g_page.page_starts.size()) ? g_page.page_starts[static_cast<size_t>(set) + 1]
                                                                            : static_cast<int>(g_rows.size());
-    return std::clamp(end - set_first(set), 0, 7);
+    return std::max(end - set_first(set), 0);
 }
+// Scrolled so the cursor is on the screen.
+void show_cursor() { g_top = std::clamp(g_top, std::max(0, g_cur - kOptRows + 1), std::max(0, g_cur)); }
 
 std::string value_text(const SettingRow& r) {
     if (r.values.empty()) return "";
@@ -160,8 +169,8 @@ bool options_input(ppc::Context& ctx, uint8_t* base, uint32_t pad) {
     // value box steps it (left half back, right half on), elsewhere on it is A; a click on another row selects it
     if (float x = 0, y = 0; menu_pointer(x, y)) {
         int hit = -1;
-        for (int i = 0; i < n; ++i)
-            if (x >= kOptX0 && x <= kOptX1 && y >= kOptY + kOptStep * i && y < kOptY + kOptStep * i + kOptH) hit = i;
+        for (int i = 0; i < std::min(n - g_top, kOptRows); ++i)
+            if (x >= kOptX0 && x <= kOptX1 && y >= kOptY + kOptStep * i && y < kOptY + kOptStep * i + kOptH) hit = g_top + i;
         if (const int d = g_edit ? 0 : g_opt_walk.step(x, y, hit, g_cur)) g_cur = (g_cur + d + n) % n, sound(ctx, base, kMoveSound);
         g_opt_walk.arrived(g_cur);
         while (menu_click()) {
@@ -171,6 +180,7 @@ bool options_input(ppc::Context& ctx, uint8_t* base, uint32_t pad) {
             else if (!g_edit) g_opt_walk.click(hit);
         }
     }
+    show_cursor();
     return true;
 }
 
@@ -178,13 +188,13 @@ bool options_input(ppc::Context& ctx, uint8_t* base, uint32_t pad) {
 bool pad_hook(ppc::Context& ctx, uint8_t* base) {
     const uint32_t menu = ppc::ld32(base, kSMenu), pad = ppc::ld32(base, gui::kSAppPad);
     if (!menu || !pad || !base[menu + kOpen]) {
-        g_gfx = false, g_walk = -1, g_open = -1, g_set = -1, g_edit = false;
+        g_gfx = false, g_walk = -1, g_open = -1, g_set = -1, g_edit = false, g_exit_sure = false;
         return false;
     }
     const bool list = base[menu + kView] == 0;
     const bool options = base[menu + kView] == 1 && base[menu + kScreen] == kOptionsScreen;
     if (g_open >= 0 && options) {  // our set's Options screen is up
-        g_set = g_open, g_open = -1, g_cur = 0, g_edit = false;
+        g_set = g_open, g_open = -1, g_cur = 0, g_top = 0, g_edit = false;
         if (g_page.rows) g_rows = g_page.rows();
     }
     if (g_set >= 0) {
@@ -250,10 +260,17 @@ bool pad_hook(ppc::Context& ctx, uint8_t* base) {
     const uint32_t dirs = pressed | repeat;
     clear_pad(base, pad, gui::kCancel);
     if (pressed & gui::kCancel) {
-        g_gfx = false;  // B closes the menu, as on the game's tabs
+        g_gfx = g_exit_sure = false;  // B closes the menu, as on the game's tabs
         return false;
     }
+    const int row_before = g_tab_row;
     const auto open = [&](int set) {
+        if (set == kExitRow) {
+            sound(ctx, base, kDecideSound);
+            if (g_exit_sure && g_exit) g_exit();
+            g_exit_sure = !g_exit_sure;
+            return;
+        }
         g_open = set, g_open_frames = 0;  // (the game's own A on Options plays its open sound)
     };
     if (dirs & gui::kUp) g_tab_row = (g_tab_row + kTabRowCount - 1) % kTabRowCount, sound(ctx, base, kMoveSound);
@@ -278,6 +295,7 @@ bool pad_hook(ppc::Context& ctx, uint8_t* base) {
             else g_tab_walk.click(hit);
         }
     }
+    if (g_tab_row != row_before || !g_gfx) g_exit_sure = false;
     return true;
 }
 
@@ -307,13 +325,13 @@ PPC_FUNC(list_step) {
             if (i >= kTabRowCount) continue;
             base[row + 1] = i == g_tab_row;
             base[row + 2] = 1;
-            ppc::st32(base, row + 8, text(kTabRows[i].label));
+            ppc::st32(base, row + 8, text(i == kExitRow && g_exit_sure ? kExitSure : kTabRows[i].label));
         }
     }
     sub_026615A8__orig(ctx, base);
     if (g_gfx) {  // our help (after the game's)
         const ppc::Context keep = ctx;
-        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(kTabRows[g_tab_row].help), ctx.r[5] = 0;
+        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(g_tab_row == kExitRow && g_exit_sure ? kExitSureHelp : kTabRows[g_tab_row].help), ctx.r[5] = 0;
         sub_02144928(ctx, base);
         ctx = keep;
     }
@@ -327,25 +345,29 @@ PPC_FUNC(options_step) {
         sub_02664F74__orig(ctx, base);
         return;
     }
-    const int first = set_first(g_set), n = set_size(g_set);
-    if (g_cur >= n) g_cur = 0;
+    const int all = set_size(g_set);
+    if (g_cur >= all) g_cur = 0;
+    show_cursor();
+    const int first = set_first(g_set) + g_top, n = std::min(all - g_top, kOptRows), cur = g_cur - g_top;
     uint8_t saved[0x200];
     std::memcpy(saved, base + view, sizeof saved);
     base[view + 1] = g_edit ? 1 : 0;
     for (int i = 0; i < 8; ++i) {
         const uint32_t row = view + 0xB0 + static_cast<uint32_t>(i) * kRowSize;
         base[row] = static_cast<uint8_t>(i < n ? 2 + i : 0x12);  // the game's options 2.. (texts ours); 0x12+ hidden
-        base[row + 1] = i == g_cur;
-        ppc::st32(base, row + 0xC, i == g_cur ? 0xFFBEE67Du : 0xFF7E8C6Eu);
+        base[row + 1] = i == cur;
+        ppc::st32(base, row + 0xC, i == cur ? 0xFFBEE67Du : 0xFF7E8C6Eu);
     }
-    base[view + 0x1F1] = static_cast<uint8_t>(2 + g_cur);
-    base[view + 0x1F2] = 7;  // every slot stepped: ours shown, the rest hidden (as past the game's last page)
+    base[view + 0x1F1] = static_cast<uint8_t>(2 + cur);
+    base[view + 0x1F2] = kOptRows;  // every slot stepped: ours shown, the rest hidden (as past the game's last page)
     base[view + 0x1F4] = 0;
     base[view + 0x1F6] = 1;
     sub_02664F74__orig(ctx, base);
     std::memcpy(base + view, saved, sizeof saved);
     // our texts: title, labels, values, help
-    gui::set_text(ctx, base, ppc::ld32(base, self + 0x570), text(kTabRows[g_set].label));
+    std::string title = kTabRows[g_set].label;
+    if (all > kOptRows) title += "  " + std::to_string(g_cur + 1) + "/" + std::to_string(all);  // rows past the screen
+    gui::set_text(ctx, base, ppc::ld32(base, self + 0x570), text(title));
     const uint32_t labels = ppc::ld32(base, self + 0x584);
     for (int i = 0; i < n; ++i) {
         const SettingRow& r = g_rows[static_cast<size_t>(first + i)];
@@ -353,8 +375,8 @@ PPC_FUNC(options_step) {
         if (const uint32_t v = ppc::ld32(base, self + (0x186 + static_cast<uint32_t>(i)) * 4)) gui::set_text(ctx, base, v, text(value_text(r)));
     }
     const ppc::Context keep = ctx;
-    if (g_cur < n) {
-        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(help_text(g_rows[static_cast<size_t>(first + g_cur)].help)), ctx.r[5] = 0;
+    if (cur < n) {
+        ctx.r[3] = ppc::ld32(base, gui::kSID), ctx.r[4] = text(help_text(g_rows[static_cast<size_t>(first + cur)].help)), ctx.r[5] = 0;
         sub_02144960(ctx, base);
         ctx = keep;
     }
@@ -362,7 +384,8 @@ PPC_FUNC(options_step) {
 
 }  // namespace
 
-void register_field_gfx(SettingsPage page) {
+void register_field_gfx(SettingsPage page, void (*exit)()) {
+    g_exit = exit;
     g_page = std::move(page);
     ppc::set_override(0x026615A8, &list_step);
     ppc::set_override(0x02664F74, &options_step);

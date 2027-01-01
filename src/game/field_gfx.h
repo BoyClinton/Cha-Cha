@@ -6,6 +6,7 @@
 namespace mh3u::game {
 
 // The settings shown: the Graphics Settings page's rows (label, values, help), changed through its change().
-void register_field_gfx(SettingsPage page);
+// exit: Exit Game, the tab's last row, was chosen and confirmed (guest thread).
+void register_field_gfx(SettingsPage page, void (*exit)());
 
 }  // namespace mh3u::game

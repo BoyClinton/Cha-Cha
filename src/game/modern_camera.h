@@ -8,6 +8,7 @@ namespace mh3u::game {
 
 void register_modern_camera();
 void set_modern_camera(bool on);         // any thread
+void set_camera_follow(bool on);         // the Modern Camera drifts back behind the running hunter (issues #12, #22); any thread
 void set_camera_distance(float factor);  // 1 = the game's own distance; any thread
 // The host's direct mouse look (runtime/input: input::take_look / set_direct_look), set at boot.
 struct ModernCameraMouse {

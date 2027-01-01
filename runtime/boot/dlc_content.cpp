@@ -21,6 +21,7 @@ using game::DlcSection;
 constexpr size_t kField = 54;          // %54[^|] in the game's list parser
 constexpr uint32_t kFirstModQuest = 20990;  // game/dlc_menu.cpp: the Mods rows; Texture Dump's "download" after them
 constexpr uint32_t kTextureDumpQuest = kFirstModQuest + static_cast<uint32_t>(game::Mod::Count);
+static_assert(kTextureDumpQuest <= 20999, "the numbers kept free for the Mods list are used up: make kFirstModQuest smaller");
 
 // The quest data (QTDS version 5, little-endian) in rQuestData::vf10's read order (0x02076CB0): text groups are five
 // u32-length-prefixed UTF-8 strings (one per language; the first is kept). Fields named here were matched against the

@@ -23,11 +23,11 @@ HEADER_SIZE = 0x10
 
 # MT format code -> (name, block dim, bytes per element). Confirmed by deswizzling + decoding real
 # textures (docs/formats/tex.md). GX2 equivalents: RGBA8 = UNORM_R8_G8_B8_A8 (0x1A), BC1 = UNORM_BC1
-# (0x31), BC3 = UNORM_BC3 (0x33); sRGB-ness is not in the header.
+# (0x31), BC2 = UNORM_BC2 (0x32); sRGB-ness is not in the header.
 FORMATS = {
     0x03: ("RGBA8", 1, 4),
     0x0B: ("BC1", 4, 8),
-    0x0C: ("BC3", 4, 16),
+    0x0C: ("BC2", 4, 16),
 }
 
 MACRO_W, MACRO_H = 32, 16  # 2D-tiled alignment, in elements, for all formats seen
@@ -185,14 +185,9 @@ def _bc1_colors(block, punchthrough):
     return [pal[(idx >> (2 * i)) & 3] for i in range(16)]
 
 
-def _bc3_alpha(block):
-    a0, a1 = block[0], block[1]
-    bits = int.from_bytes(block[2:8], "little")
-    if a0 > a1:
-        pal = [a0, a1] + [((7 - i) * a0 + i * a1) // 7 for i in range(1, 7)]
-    else:
-        pal = [a0, a1] + [((5 - i) * a0 + i * a1) // 5 for i in range(1, 5)] + [0, 255]
-    return [pal[(bits >> (3 * i)) & 7] for i in range(16)]
+def _bc2_alpha(block):
+    bits = int.from_bytes(block, "little")  # 16 x 4 bits
+    return [(bits >> (4 * i) & 15) * 17 for i in range(16)]
 
 
 def decode_rgba(linear, hdr, w, h):
@@ -207,7 +202,7 @@ def decode_rgba(linear, hdr, w, h):
         if bpe == 8:
             texels = _bc1_colors(blk, True)
         else:
-            alpha = _bc3_alpha(blk[:8])
+            alpha = _bc2_alpha(blk[:8])
             texels = [c[:3] + (a,) for c, a in zip(_bc1_colors(blk[8:], False), alpha)]
         bx, by = (i % bw) * 4, (i // bw) * 4
         for t, c in enumerate(texels):

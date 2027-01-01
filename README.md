@@ -95,6 +95,8 @@ not an emulator, and there is no emulator code in it.
 | **Instant Carve** | One carving motion takes every carve a monster has left, on land and under water; each carve still rolls its own reward. | Off |
 | **Auto Delivery** | Delivery goals are handed in as soon as your pouch holds enough (eggs and other carried items still go to camp). | Off |
 | **Key Quest Markers** | A star on key and urgent quests: gold while you still need them, grey once cleared. | Off |
+| **Charm Table Fix** | Each talisman can come from any of the 17 charm tables, with the game's own odds, so a save on a "cursed" table no longer misses out. | Off |
+| **No Defense Bonus** | Takes away the 50 defense the western release gives every hunter, as in Japan's MH3G. | Off |
 
 Switch them in the main menu's **DLC → Mods** or in the in-game menu's **CFG → Mods**, also on a quest.
 
@@ -107,6 +109,8 @@ Switch them in the main menu's **DLC → Mods** or in the in-game menu's **CFG �
   mouse, and says what each setting does.
 - **Your resolution and frame rate:** internal resolution from 0.5× to 4× (up to 5120×2880), a frame rate limit up
   to unlimited, V-sync, windowed / borderless / fullscreen, smooth or sharp scaling to the window.
+- **Widescreen:** 21:9, 32:9 or the shape of your window: more of the world at the sides, with the HUD in the middle.
+- **Cutscenes can be skipped** with **+**.
 - **Tri look:** the softer, muted, hazier picture of Monster Hunter Tri on the Wii, applied to the world only (menus
   and the HUD stay as they are).
 - **Effects the original never had:** global illumination and screen-space reflections on water (each with a Lite mode for
@@ -120,7 +124,7 @@ Switch them in the main menu's **DLC → Mods** or in the in-game menu's **CFG �
   Argosy, Fishmongress, Supply Box and their prompts.
 - **An on-screen keyboard in the game's style** whenever the game asks for text, for the controller or the mouse; the
   PC keyboard types too.
-- **F3** cycles the GamePad screen (hidden, picture-in-picture, GamePad only); **F11** switches between fullscreen
+- **F3** cycles the GamePad screen (hidden, picture-in-picture, GamePad only), and the mouse works as its touch pen; **F11** switches between fullscreen
   and a window and frees the mouse.
 
 ### Change settings while you play: the CFG tab
@@ -133,10 +137,11 @@ You don't have to go back to the title screen to change anything:
 
 | Row | What you change |
 |---|---|
-| **Display Settings** | Display Mode (windowed, borderless, fullscreen), Window Size, Internal Resolution, Scaling (smooth or sharp), Frame Rate Limit, VSync |
-| **Graphics Settings** | Look (Original or Tri), Bloom, Depth of Field, Ambient Occlusion, Global Illumination, Reflections, Vignette |
-| **Camera Settings** | Modern Camera (on / off), Camera Distance (the game's own up to 200 %) |
-| **Mods** | Quest Scaling, Auto Carve, Texture Packs, Instant Gathering, Instant Carve, Auto Delivery, Key Quest Markers |
+| **Display Settings** | Display Mode (windowed, borderless, fullscreen), Window Size, Internal Resolution, Scaling (smooth or sharp), Frame Rate Limit, VSync, Aspect Ratio (16:9, 21:9, 32:9 or the window's; PC) |
+| **Graphics Settings** | Look (Original or Tri), Bloom (Off, Original or the softer Tri), Depth of Field, Ambient Occlusion, Global Illumination, Reflections, Vignette |
+| **Camera Settings** | Modern Camera (on / off), Camera Follow (the Modern Camera drifts back behind you, or stays), Camera Distance (the game's own up to 200 %) |
+| **Mods** | Quest Scaling, Auto Carve, Texture Packs, Instant Gathering, Instant Carve, Auto Delivery, Key Quest Markers, Charm Table Fix, No Defense Bonus |
+| **Exit Game** | Closes Cha-Cha (choose it twice; save first) |
 
 Left / right (or a click on a value) changes it, and it is saved at once; most changes show straight away, while
 Internal Resolution, Frame Rate Limit and VSync apply the next time you start. **B** goes back. Display and Graphics

@@ -124,7 +124,8 @@ Settings load_settings(const AppPaths& p) {
         else if (k == "display_mode") s.display_mode = v == "borderless" || v == "fullscreen" ? v : "windowed";
         else if (k == "window_size") s.window_size = v;
         else if (k == "scaling") s.sharp_scaling = v == "sharp";
-        else if (k == "bloom") s.bloom = on;
+        else if (k == "aspect_ratio") s.aspect_ratio = v == "auto" || v == "21:9" || v == "32:9" ? v : "16:9";
+        else if (k == "bloom") s.bloom = v == "tri" ? "tri" : on || v == "original" ? "original" : "off";  // 1 / 0: up to 0.2.1
         else if (k == "depth_of_field") s.depth_of_field = v == "enhanced" || v == "2" ? "enhanced" : on || v == "original" ? "original" : "off";
         else if (k == "ambient_occlusion") s.ambient_occlusion = on;
         else if (k == "global_illumination") s.global_illumination = v == "lite" ? "lite" : v == "full" || on ? "full" : "off";  // 1: older "on"
@@ -136,6 +137,7 @@ Settings load_settings(const AppPaths& p) {
         else if (k == "vsync") s.vsync = on;
         else if (k == "orientation") s.orientation = v == "landscape" || v == "flipped" ? v : "auto";
         else if (k == "modern_camera") s.modern_camera = on;
+        else if (k == "camera_follow") s.camera_follow = on;
         else if (k == "camera_distance") s.camera_distance = std::clamp(std::atoi(v.c_str()), 50, 300);
     }
     return s;
@@ -154,7 +156,8 @@ bool save_settings(const AppPaths& p, const Settings& s) {
       << "display_mode=" << s.display_mode << '\n'
       << "window_size=" << s.window_size << '\n'
       << "scaling=" << (s.sharp_scaling ? "sharp" : "smooth") << '\n'
-      << "bloom=" << (s.bloom ? 1 : 0) << '\n'
+      << "aspect_ratio=" << s.aspect_ratio << '\n'
+      << "bloom=" << s.bloom << '\n'
       << "depth_of_field=" << s.depth_of_field << '\n'
       << "ambient_occlusion=" << (s.ambient_occlusion ? 1 : 0) << '\n'
       << "global_illumination=" << s.global_illumination << '\n'
@@ -166,6 +169,7 @@ bool save_settings(const AppPaths& p, const Settings& s) {
       << "vsync=" << (s.vsync ? 1 : 0) << '\n'
       << "orientation=" << s.orientation << '\n'
       << "modern_camera=" << (s.modern_camera ? 1 : 0) << '\n'
+      << "camera_follow=" << (s.camera_follow ? 1 : 0) << '\n'
       << "camera_distance=" << s.camera_distance << '\n';
     return static_cast<bool>(f);
 }
@@ -184,22 +188,22 @@ std::vector<stdfs::path> repo_game_sources(const AppPaths& p) {
     return out;
 }
 
-std::vector<stdfs::path> folder_game_sources(const AppPaths& p) {
-    std::vector<stdfs::path> out;
-    for (const stdfs::path& dir : {p.exe_dir / "game", p.data / "game"}) {
-        std::error_code ec;
-        if (!stdfs::is_directory(dir, ec)) continue;
-        std::vector<stdfs::path> wua;
-        bool folders = false;
-        for (const auto& e : stdfs::directory_iterator(dir, ec)) {
-            if (e.path().extension() == ".wua") wua.push_back(e.path());
-            else if (e.is_directory(ec)) folders = true;
-        }
-        if (!wua.empty()) out.insert(out.end(), wua.begin(), wua.end());
-        else if (folders) out.push_back(dir);
-        if (!out.empty()) break;
+std::vector<stdfs::path> game_sources_in(const stdfs::path& dir) {
+    std::error_code ec;
+    if (!stdfs::is_directory(dir, ec)) return {};
+    std::vector<stdfs::path> wua;
+    bool folders = false;
+    for (const auto& e : stdfs::directory_iterator(dir, ec)) {
+        if (e.path().extension() == ".wua") wua.push_back(e.path());
+        else if (e.is_directory(ec)) folders = true;
     }
-    return out;
+    if (wua.empty() && folders) return {dir};
+    return wua;
+}
+
+std::vector<stdfs::path> folder_game_sources(const AppPaths& p) {
+    std::vector<stdfs::path> out = game_sources_in(p.exe_dir / "game");
+    return out.empty() ? game_sources_in(p.data / "game") : out;
 }
 
 }  // namespace mh3u::boot

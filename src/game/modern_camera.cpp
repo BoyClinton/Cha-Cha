@@ -67,6 +67,7 @@ constexpr float kTopDeg = 60.0f;                            // highest view (the
 
 bool g_log = false;  // MH3U_CAMERA_LOG=1
 std::atomic<bool> g_modern{false};      // set_modern_camera
+std::atomic<bool> g_follow{true};       // set_camera_follow
 std::atomic<float> g_distance{1.0f};   // set_camera_distance
 
 constexpr uint32_t kSGame = 0x101FDB9C;  // sGame::mpInstance
@@ -209,7 +210,7 @@ void update(uint8_t* base, uint32_t cam, uint32_t block, uint32_t player) {
         const float d = wrap_units(g_s.snap_yaw - g_s.yaw);
         g_s.yaw += d * (1.0f - std::pow(0.75f, t));
         if (std::fabs(d) < 8) g_s.yaw = g_s.snap_yaw, g_s.snap = false;
-    } else if (g_s.idle > kFollowDelay) {  // drift behind the running hunter
+    } else if (g_follow.load(std::memory_order_relaxed) && g_s.idle > kFollowDelay) {  // drift behind the running hunter
         const float speed = std::hypot(px - g_s.last_x, pz - g_s.last_z) / std::max(dt, 1e-4f);
         const float run = std::clamp((speed - 80.0f) / 400.0f, 0.0f, 1.0f);
         const float fade = std::clamp((g_s.idle - kFollowDelay) / kFollowFade, 0.0f, 1.0f);
@@ -314,6 +315,7 @@ void modern_after_pitch(uint8_t* base, uint32_t block, const ModernPitchSave& sa
 bool modern_camera_engaged() { return g_candidate || g_s.active; }
 
 void set_modern_camera(bool on) { g_modern.store(on, std::memory_order_relaxed); }
+void set_camera_follow(bool on) { g_follow.store(on, std::memory_order_relaxed); }
 void set_camera_distance(float factor) { g_distance.store(std::clamp(factor, 0.5f, 3.0f), std::memory_order_relaxed); }
 
 void set_modern_camera_mouse(ModernCameraMouse mouse) { g_mouse = mouse; }

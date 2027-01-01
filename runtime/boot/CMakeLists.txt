@@ -1,5 +1,5 @@
 # The game executable: recompiled code + HLE runtime.
-set(boot_sources main.cpp profiler.cpp read_watch.cpp read_watch.h app_paths.cpp app_paths.h quests.cpp quests.h shader_prep.cpp shader_prep.h loading_screen.cpp loading_screen.h graphics_menu.cpp graphics_menu.h texture_dump.cpp texture_dump.h controls_menu.cpp controls_menu.h dlc_content.cpp dlc_content.h)
+set(boot_sources main.cpp profiler.cpp read_watch.cpp read_watch.h app_paths.cpp app_paths.h game_folder.cpp game_folder.h quests.cpp quests.h shader_prep.cpp shader_prep.h loading_screen.cpp loading_screen.h graphics_menu.cpp graphics_menu.h texture_dump.cpp texture_dump.h controls_menu.cpp controls_menu.h dlc_content.cpp dlc_content.h)
 if(ANDROID)
   # libmain.so: SDL's Java activity (android/) loads it and calls SDL_main (main.cpp includes SDL_main.h there)
   add_library(mh3u SHARED ${boot_sources})

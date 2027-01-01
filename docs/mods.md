@@ -57,7 +57,8 @@ Every mod is also in the pause menu's CFG tab > Mods (On / Off), on quests too: 
 - **Auto Carve**: hold the gather button to keep carving, gathering and mining.
 - **Texture Packs**: textures from `<data>/texture_replacements` in place of the game's (`docs/texture-packs.md`).
 - **Modern Camera** - no longer a mod since 2026-11-10: it is in the pause menu's CFG tab > **Camera Settings**,
-  with **Camera Distance** (issue #17: Default, 110% ... 200% of the game's own distance; both saved in config.ini).
+  with **Camera Distance** (issue #17: Default, 110% ... 200% of the game's own distance; both saved in config.ini)
+  and **Camera Follow** (issues #12, #22: Off keeps the camera where you point it instead of drifting behind you).
   On quests and in the field the camera is a free orbit camera, as in later
   games. The mouse moves it directly (Mouse Sensitivity and Invert Camera Y in Keyboard Settings), the right stick
   turns and tilts it at the same time, and after a short pause it drifts back behind you while you run. Its heights
@@ -79,6 +80,12 @@ Every mod is also in the pause menu's CFG tab > Mods (On / Off), on quests too: 
   and urgent quests a red-orange one, with the game's own highlight frame around the row in gold (75 %), while you
   still need them to progress; once cleared, star and frame turn grey. Key and urgent quests are the ones the game's
   own unlock checks wait for; quests that are only one choice of several get nothing. Code: `src/game/quest_markers.cpp`.
+- **Charm Table Fix** (off by default; issue #42): a save is tied to one of the game's 17 charm tables for good, and
+  five of them hold only a few talismans. With this on, each talisman is rolled as if from a random table, with the
+  game's own odds. The save's own table is kept and moves on as it would have, so switching the mod off later goes
+  back to it. Code: `src/game/charm_table.cpp`.
+- **No Defense Bonus** (off by default; issue #40): takes away the 50 defense the western release gives every hunter,
+  as in Japan's MH3G. Armour, skills and items count as before. Code: `src/game/defense_bonus.cpp`.
 - **Texture Dump** is not a row but the list's button bar, **X Texture Dump** (Y or a click on it does the same).
   Say Yes, and the game's download screen shows the dump of every texture of the game going (its bar and sounds);
   Cancel download (B or a click) stops it. Files go to `<data>/texture_dump` as

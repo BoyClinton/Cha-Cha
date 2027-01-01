@@ -1,7 +1,7 @@
 # `rTexture` / `.tex` – MT texture (Wii U, version 0xA5)
 
 Status: **complete for every texture in the game** – header, mip layout (17,244/17,244 sizes incl. 192 cube
-maps), deswizzle and BC1/BC3/RGBA8 decode verified (`scripts/mt_tex.py verify` / `export`).
+maps), deswizzle and BC1/BC2/RGBA8 decode verified (`scripts/mt_tex.py verify` / `export`).
 
 Big-endian. 16-byte header, then texture data (GX2 tiled), no per-level table.
 
@@ -28,9 +28,12 @@ Only three appear. **Confirmed by decoding** (see Verification).
 
 | Code | Count | Format | GX2 surface format | Element |
 |---|---:|---|---|---|
-| `0x0C` | 8,905 | BC3 (DXT5) | `UNORM_BC3` 0x33 | 4×4 block, 16 B |
+| `0x0C` | 8,905 | BC2 (DXT3) | `UNORM_BC2` 0x32 | 4×4 block, 16 B |
 | `0x0B` | 7,941 | BC1 (DXT1) | `UNORM_BC1` 0x31 | 4×4 block, 8 B |
 | `0x03` | 398 | RGBA8, byte order R,G,B,A | `UNORM_R8_G8_B8_A8` 0x1A | 1 texel, 4 B |
+
+`0x0C` was taken for BC3 until 2027-01: the colour half of the two is the same, only the alpha differs. 39 textures
+compared with the format the game itself draws them with were all BC2.
 
 BC blocks are stored little-endian as on every other platform (no byte swap); only the header is BE.
 
@@ -60,7 +63,7 @@ element size in bits (32 / 64 / 128). **Pipe and bank swizzle are 0** for these 
 `addr_1d_thin1` / `addr_2d_thin1` in `scripts/mt_tex.py`.
 
 ## Verification
-- Visual: a BC1 1024² GUI background, a BC3 1024² icon atlas (alpha correct) and an RGBA8 mip level 1
+- Visual: a BC1 1024² GUI background, a 1024² icon atlas (`0x0C`) and an RGBA8 mip level 1
   (512²) decode to clean images with no tile seams.
 - 1D path: on 40 BC textures whose level 1 is 1D-tiled, decoded L1 vs. 2× box-downscaled L0 differs by
   **2.7/255** on average (worst 6.8); treating L1 as linear instead gives 34.2 (worst 95.1).

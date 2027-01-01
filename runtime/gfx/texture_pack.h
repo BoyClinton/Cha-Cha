@@ -24,7 +24,8 @@ struct Dds {
 // Bytes of one level, or 0 for a format we don't handle. Block formats count 4x4 blocks.
 size_t level_bytes(uint32_t dxgi, uint32_t width, uint32_t height);
 bool read_dds(const std::filesystem::path& file, Dds& out, std::string* error);
-bool write_dds(const std::filesystem::path& file, uint32_t dxgi, uint32_t width, uint32_t height, const uint8_t* data, size_t n);
+bool write_dds(const std::filesystem::path& file, uint32_t dxgi, uint32_t width, uint32_t height, const uint8_t* data, size_t n,
+               uint32_t levels = 1);  // levels: back to back in data, each half the size of the one before
 
 class Library {
 public:

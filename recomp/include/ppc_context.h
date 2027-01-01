@@ -72,6 +72,11 @@ GuestFunction find_indirect(uint32_t guest_addr);
 // replacement registered with set_override, or the original when there is none. Register before guest code runs.
 GuestFunction* override_slot(uint32_t guest_addr);  // stable address; null until set_override
 void set_override(uint32_t guest_addr, GuestFunction fn);
+// Hooks inside a function (config/hooks.txt "0xADDR name"): the emitter calls the hook registered for an instruction
+// address right after that instruction, with the registers as they are there, to change a value mid-function where an
+// override of the whole function cannot reach.
+GuestFunction* hook_slot(uint32_t insn_addr);  // stable address; null until set_hook
+void set_hook(uint32_t insn_addr, GuestFunction fn);
 // Called on every import call when tracing is enabled (set by the runtime).
 extern void (*import_trace_hook)(const char* qualified_name);
 

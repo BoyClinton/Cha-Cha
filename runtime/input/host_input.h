@@ -90,6 +90,19 @@ bool save_bindings();   // input.ini in the data folder
 void set_suspended(bool on);
 // Guest thread: the merged state for this read; consumes accumulated mouse movement and wheel pulses.
 PadState read();
+// Guest thread: only the GamePad touch screen of this read (mouse on the shown GamePad image, PlayStation touchpad);
+// consumes nothing.
+PadState touch_state();
+// How the GamePad image is shown (gx2 cycle_gamepad_view: 0 not, 1 inset, 2 instead of the TV image): while it is,
+// the left mouse button held on it touches the GamePad screen there (when the mouse is not captured for mouse look;
+// with the GamePad image alone, clicks never capture it). Any thread.
+void set_touch_view(int mode);
+// How much wider than 16:9 the TV image is (widescreen; 1 = 16:9): where the inset GamePad image sits. Any thread.
+void set_picture_width(float factor);
+// Whether the game sees both a Pro Controller and a GamePad driven by host input (MH3U_CONTROLLER=both, the default),
+// so either choice in the game's Controller Settings works. Set by runtime/os/input.cpp. Any thread.
+void set_both_controllers(bool on);
+bool both_controllers();
 // Hold to gather (src/game/carving.cpp, after each item obtained): while `button` (VPAD bits) stays held, the game
 // sees it released for 2 reads out of every 8 - pressed again and again, as when mashing it - until `ms` after this
 // call. Any thread.
@@ -111,6 +124,11 @@ int take_clicks();
 // Presses buttons (VPAD bits) for the next 3 reads, as a click does; d-pad directions alone for the next read only
 // (one step: held longer, some menus step twice).
 void tap(uint32_t buttons);
+// The buttons (VPAD bits) the game was handed this read, scripted presses included (runtime/os/input.cpp).
+void note_buttons(uint32_t buttons);
+// True when one of `buttons` (VPAD bits) was newly pressed in the game's input within the last 300 ms and not taken
+// yet (a press, not a hold). Any thread.
+bool take_pressed(uint32_t buttons);
 // VPADControlMotor: rumble on every connected gamepad.
 void rumble(float strength, uint32_t ms);
 

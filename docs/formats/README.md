@@ -24,7 +24,7 @@ raw bytes read backwards (`\0XET` = `TEX`). Tables below use the readable form.
 | Ext / class | Magic | Description | Doc | Status |
 |---|---|---|---|---|
 | `.arc` | `ARC` | MT archive v16, zlib entries | [arc.md](arc.md) | **verified** |
-| `rTexture` (`.tex`) | `TEX` | Texture v0xA5: 16-byte header + GX2-tiled data; BC1/BC3/RGBA8 | [tex.md](tex.md) | **verified** for all 17,244 incl. cube maps |
+| `rTexture` (`.tex`) | `TEX` | Texture v0xA5: 16-byte header + GX2-tiled data; BC1/BC2/RGBA8 | [tex.md](tex.md) | **verified** for all 17,244 incl. cube maps |
 | `rModel` (`.mod`) | `MOD` | Model | | unknown |
 | `rMaterial` | `MRL` | Material | | unknown |
 | `rVramLoadList` | `rvl` | Per-model VRAM upload list (Wii U specific?) | | unknown |
