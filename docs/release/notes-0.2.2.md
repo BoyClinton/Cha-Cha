@@ -51,6 +51,13 @@ Both are off by default. Switch them in the main menu's **DLC → Mods** or the 
 Replace the program files and keep your data folder (`%APPDATA%\Cha-Cha`, `~/.local/share/Cha-Cha`, or `data\` of a
 portable install). Saves, settings and mods carry over. Online play is not in this release.
 
+> [!WARNING]
+> **Android: 0.2.2 can't install over 0.2.0 or 0.2.1.** It is signed with a new key, because the old one was lost. You
+> have to uninstall the old version first, and **that deletes your saves, settings and game files**. Before you
+> uninstall, connect the device to a computer and copy this folder to it:
+> `Internal storage/Android/data/io.github.boyclinton.chacha/files`. Then install 0.2.2, start it once, and copy the
+> folder back. Later versions will install over this one.
+
 ## Thanks
 
 To Matt-Wood-23 (#36), Smokeyjam (#38) and SilversRay, whose Cha-Cha Plus (#27) the charm fix, widescreen, touch and
