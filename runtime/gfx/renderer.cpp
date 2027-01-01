@@ -751,8 +751,8 @@ private:
     void water_mask_draw(const PipelineDesc& d, VkPipelineLayout layout, const ShaderInfo* vs, const ShaderInfo* gs, Image* depth,
                          uint32_t rw, uint32_t rh, uint32_t index_count, uint32_t vertex_count, uint32_t instances);
     // Tri: glow radius (px at 1080p), haze strength / start / per unit (near-plane units), glow strength (MH3U_TRI_*)
-    float tri_glow_radius_ = 18.0f, tri_haze_ = 0.30f, tri_haze_start_ = 3000.0f, tri_haze_k_ = 1.0f / 25000.0f, tri_glow_ = 0.16f;
-    float tri_glow_from_ = 0.62f, tri_glow_full_ = 0.95f;  // of the scene before the game's tone pass, which is darker than the picture
+    float tri_glow_radius_ = 28.0f, tri_haze_ = 0.30f, tri_haze_start_ = 3000.0f, tri_haze_k_ = 1.0f / 25000.0f, tri_glow_ = 0.9f;
+    float tri_glow_from_ = 0.05f, tri_glow_full_ = 0.35f;  // of the scene before the game's tone pass, which is darker than the picture
     // AO radius in near-plane units (MH3U's near plane is small: the hunter is ~1500 away in a village shot)
     float ao_radius_ = 200.0f, ao_strength_ = 1.4f;
     // px at 1080p; z / focus - 1. The focus is the hunter in the field, so the blur starts well behind them (from 4x
@@ -3122,7 +3122,8 @@ void main() {
         c = mix(vec3(luma(c)), c, 0.80);
         c = clamp(c, 0.0, 1.0) * 0.975 + 0.016;
     }
-    c += glow * vec3(1.0, 0.97, 0.90) * p.b.x;
+    // less of it where the picture is bright already, or the sky over the sea bleaches (issue #35)
+    c += glow * vec3(1.0, 0.97, 0.90) * p.b.x * (1.0 - clamp(c, 0.0, 1.0));
     frag = vec4(clamp(c, 0.0, 1.0), c4.a);
 }
 )";
